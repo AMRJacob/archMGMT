@@ -1957,6 +1957,10 @@ section.todo-page .todo-filters select.field.boxed { width: auto !important; max
 .rv-views ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .rv-views li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0 3px 12px; }
 .rv-viewname { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-viewlinker { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.rv-viewlinker select.field { font-size: 12px; padding: 1px 4px; max-width: 140px; }
+.rv-addsub { border: none; background: none; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; opacity: 0.6; }
+.rv-addsub:hover { color: var(--info); opacity: 1; }
 .rv-view { padding: 8px 10px; background: var(--info-soft); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .rv-bulk { flex-direction: row; align-items: center; justify-content: space-between; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .rv-sheets { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }

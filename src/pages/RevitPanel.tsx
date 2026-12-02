@@ -333,9 +333,7 @@ function ViewTasks({ c, view, sheets }: { c: Ctx; view: RevitActive; sheets: Rev
     <section className="rv-view">
       <div className="rv-view-head"><span className="rv-kicker">View</span> <strong>{view.name}</strong>
         {sheets.length > 0 && <span className="muted"> · on {sheets.map((s) => s.number).join(', ')}</span>}</div>
-      {here.length === 0 && host && (
-        <button className="btn small" onClick={() => void addViewTask(c, host, view)}>+ Task for this view</button>
-      )}
+      {here.length === 0 && host && <ViewLinker c={c} sheetRow={host} view={view} big />}
       {here.length === 0 && linked.length > 0 && <p className="muted small">Has a task in {linked.map((t) => phaseFull(c, t.phase_id)).join(', ')}.</p>}
     </section>
   )
@@ -347,6 +345,37 @@ async function addViewTask(c: Ctx, sheetRow: Task, view: { id: string; name: str
     revit_id: view.id, ...assignPatch(assigneesOf(sheetRow)), start_date: null, due_date: null, estimated_hours: null, effort: 2, status: 'todo',
     is_milestone: false, client_visible: false, sort_order: nextOrder(childrenOf(c.tree, sheetRow.id)),
   })
+}
+
+const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+/** Tasks under a sheet row that aren't linked to a Revit view yet: the ones a view can be linked to. Closest name first. */
+function freeViewTasks(c: Pick<Ctx, 'tree'>, sheetRow: Task, viewName: string): Task[] {
+  const want = normName(viewName)
+  const score = (t: Task) => { const n = normName(t.title); return n === want ? 0 : n && want && (n.includes(want) || want.includes(n)) ? 1 : 2 }
+  return childrenOf(c.tree, sheetRow.id).filter((t) => !isItem(t) && !t.revit_id).sort((a, b) => score(a) - score(b))
+}
+
+/** For a Revit view with no task: link it to a task already under the sheet (suggested by name), or add one. */
+function ViewLinker({ c, sheetRow, view, big = false }: { c: Ctx; sheetRow: Task; view: { id: string; name: string }; big?: boolean }) {
+  const free = freeViewTasks(c, sheetRow, view.name)
+  const best = free[0] && normName(free[0].title) === normName(view.name) ? free[0] : null
+  const link = (t: Task) => void c.plan.tasks.patch(t.id, { revit_id: view.id })
+  return (
+    <span className="rv-viewlinker">
+      {best
+        ? <button className={`${big ? 'btn' : 'linkbtn'} small`} title={`Link this view to the task "${best.title}"`} onClick={() => link(best)}>Link to “{best.title}”</button>
+        : <button className={`${big ? 'btn' : 'linkbtn'} small`} onClick={() => void addViewTask(c, sheetRow, view)}>+ {big ? 'Task for this view' : 'task'}</button>}
+      {free.length > (best ? 1 : 0) && (
+        <select className="field boxed small" value="" aria-label="Link to a task already in archMGMT"
+          onChange={(e) => { const t = free.find((x) => x.id === e.target.value); if (t) link(t) }}>
+          <option value="">Link to…</option>
+          {free.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+        </select>
+      )}
+      {best && <button className="linkbtn small" onClick={() => void addViewTask(c, sheetRow, view)}>+ new</button>}
+    </span>
+  )
 }
 
 const phaseName = (c: Pick<Ctx, 'phases'>, id: string | null | undefined) => { const p = c.phases.find((x) => x.id === id); return p ? phaseShort(p) : '' }
@@ -498,7 +527,7 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
   const prog = progressOf(tree, row)
   const r = rolledDates(tree, row)
   const differs = !sameNumber(row.sheet_number, sheet.number) || (row.title ?? '').trim().toLowerCase() !== sheet.name.trim().toLowerCase()
-  const [showViews, setShowViews] = useState(false)
+  const [showViews, setShowViews] = useState(true)
   const viewTask = (v: RevitView) => plan.tasks.rows.find((t) => t.kind === 'task' && t.revit_id === v.id && t.phase_id === row.phase_id) ?? null
   const shown = (t: Task): boolean => passes(c, t)
   const list = kids.filter(shown)
@@ -540,7 +569,7 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
       <AddLine c={c} parent={row} focus={addTask} allowTask />
       {sheet.views.length > 0 && (
         <div className="rv-views">
-          <button className="linkbtn" onClick={() => setShowViews(!showViews)}>{showViews ? '▾' : '▸'} Views on this sheet ({sheet.views.length})</button>
+          <button className="linkbtn" onClick={() => setShowViews(!showViews)}>{showViews ? '▾' : '▸'} Revit views on this sheet ({sheet.views.length}{(() => { const n = sheet.views.filter((v) => !viewTask(v)).length; return n ? `, ${n} not linked` : '' })()})</button>
           {showViews && (
             <ul>
               {sheet.views.map((v) => {
@@ -548,7 +577,9 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
                 return (
                   <li key={v.id}>
                     <button className="linkbtn rv-viewname" title="Open this view in Revit" onClick={() => void ask('open', { id: v.id }).catch((e: Error) => c.say(e.message))}>{v.name}</button>
-                    {t ? <span className="muted small">has a task</span> : <button className="linkbtn small" onClick={() => void addViewTask(c, row, v)}>+ task</button>}
+                    {t
+                      ? <span className="muted small">→ {t.title} <button className="linkbtn small" title="Unlink this view from the task (the task stays)" onClick={() => patch(t, { revit_id: null })}>unlink</button></span>
+                      : <ViewLinker c={c} sheetRow={row} view={v} />}
                   </li>
                 )
               })}
@@ -575,6 +606,7 @@ function Row({ c, t, depth, shown, viewId }: { c: Ctx; t: Task; depth: number; s
           : <button className={`tick ${t.status}`} title={done ? 'Mark not done' : 'Mark done'} onClick={() => patch({ status: done ? 'todo' : 'done' })}>{done ? '✓' : ''}</button>}
         <div className="rv-row-title"><TextField value={t.title} placeholder={item ? 'Subtask' : 'Task name'} onSave={(v) => { if (v) patch({ title: v }) }} /></div>
         {!item && t.revit_id && <button className="rv-viewlink" title="Open its view in Revit" onClick={() => void ask('open', { id: t.revit_id }).catch((e: Error) => c.say(e.message))}>▣</button>}
+        {!item && <button className="rv-addsub" title="Add a subtask" onClick={() => setAdding(true)}>+</button>}
         {!item && <DateChip task={t} onPatch={patch} />}
         <AssigneeChip task={t} people={c.people} onPatch={patch} />
         <Pop align="right" title="More" label={<span className="rv-more">⋯</span>}>
