@@ -277,6 +277,7 @@ namespace ArchMgmt
     [Transaction(TransactionMode.Manual)] public class ShowTasks : SheetCommand { protected override string Name => "show"; }
     [Transaction(TransactionMode.Manual)] public class AddSheets : SheetCommand { protected override string Name => "add"; }
     [Transaction(TransactionMode.Manual)] public class AddTask : SheetCommand { protected override string Name => "task"; }
+    [Transaction(TransactionMode.Manual)] public class NewSheets : SheetCommand { protected override string Name => "create"; }
 
     /// <summary>
     /// The archMGMT commands in Revit's right-click menus (drawing area and Project Browser). Revit puts each add-in's
@@ -296,6 +297,9 @@ namespace ArchMgmt
             var task = new CommandMenuItem("Add a task…", typeof(AddTask).FullName, asm);
             task.SetAvailabilityClassName(typeof(ProjectOpen).FullName);
             menu.AddItem(task);
+            var make = new CommandMenuItem("New sheets from archMGMT…", typeof(NewSheets).FullName, asm);
+            make.SetAvailabilityClassName(typeof(ProjectOpen).FullName);
+            menu.AddItem(make);
         }
     }
 

@@ -7,7 +7,7 @@ import { assigneesOf, assignPatch, initialsOf } from '../lib/assignees.ts'
 import { insertMany, usingSampleData } from '../lib/data.ts'
 import { today } from '../lib/dates.ts'
 import { useProject } from '../lib/projectContext.ts'
-import { ask, inRevit, revitMock, sameNumber, useRevit, type RevitActive, type RevitModel, type RevitSheet, type RevitView, type UpdateStatus } from '../lib/revitHost.ts'
+import { ask, inRevit, revitMock, sameNumber, useRevit, type CreateResult, type TitleBlock, type RevitActive, type RevitModel, type RevitSheet, type RevitView, type UpdateStatus } from '../lib/revitHost.ts'
 import { carryRows, clashesWith, dupText, phaseOrder, phaseShort, sheetDuplicates, sheetLabel } from '../lib/sheetLinks.ts'
 import { guessSheetType, SHEET_TYPES, sheetRows, sheetTypeById } from '../lib/sheetTypes.ts'
 import { buildTree, childrenOf, isItem, progressOf, rolledDates, type Tree } from '../lib/tree.ts'
@@ -142,6 +142,7 @@ export default function RevitPanel() {
     const first = cmd.ids.find((id) => model.sheets.some((s) => s.id === id)) ?? cmd.ids[0]
     // Reacting to a command sent by Revit: an event from outside the page.
     /* eslint-disable react-hooks/set-state-in-effect */
+    if (cmd.name === 'create') { setTab('all'); setNote('Pick the archMGMT sheets to make in Revit, under “In archMGMT, no Revit sheet yet”.'); return }
     setTab('sheet')
     if (cmd.name === 'add') {
       const sheets = model.sheets.filter((s) => cmd.ids.includes(s.id))
@@ -699,8 +700,12 @@ function AllSheets({ c }: { c: Ctx }) {
   }
   const todo = sheets.filter((s) => state(s).kind !== 'linked')
   const ids = new Set(c.model.sheets.map((s) => s.id))
-  const appOnly = [...free, ...c.plan.tasks.rows.filter((t) => t.kind === 'sheet' && t.revit_id && !ids.has(t.revit_id))]
+  // App sheets with no Revit sheet (never linked, or linked to one since deleted): one per drawing.
+  const gone = new Map<string, Task>()
+  for (const t of c.plan.tasks.rows) if (t.kind === 'sheet' && t.revit_id && !ids.has(t.revit_id)) { const k = t.sheet_link ?? t.id; if (!gone.has(k) || t.phase_id === c.phase.id) gone.set(k, t) }
+  const appOnly = [...free, ...gone.values()]
     .filter((t) => !c.phaseFilter || t.phase_id === c.phaseFilter.id)
+    .sort((a, b) => (a.sheet_number ?? '~').localeCompare(b.sheet_number ?? '~', undefined, { numeric: true }))
   const open = (id: string) => void ask('open', { id }).catch((e: Error) => c.say(e.message))
   return (
     <>
@@ -738,13 +743,71 @@ function AllSheets({ c }: { c: Ctx }) {
           )
         })}
       </ul>
-      {appOnly.length > 0 && !c.onlyMine && (
-        <>
-          <div className="rv-kicker rv-pad">In archMGMT, no Revit sheet yet ({appOnly.length})</div>
-          <ul className="rv-sheets quiet">
-            {appOnly.map((t) => <li key={t.id}><span className="rv-sheetbtn"><span className="mono rv-no">{t.sheet_number ?? '—'}</span><span className="rv-name">{t.title}</span></span></li>)}
-          </ul>
-        </>
+      {appOnly.length > 0 && !c.onlyMine && <NewInRevit c={c} rows={appOnly} />}
+    </>
+  )
+}
+
+/** App sheets with no Revit sheet: pick some and make them in Revit (number, name, a title block), linked as they're made. */
+function NewInRevit({ c, rows }: { c: Ctx; rows: Task[] }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [blocks, setBlocks] = useState<TitleBlock[] | null>(null)
+  const [tb, setTb] = useState<string>('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    // Reading the model's title blocks from the add-in: syncing with an external system.
+    void ask<TitleBlock[]>('getTitleBlocks').then((b) => { setBlocks(b); setTb((cur) => cur || b[0]?.id || '') }).catch(() => setBlocks([]))
+  }, [])
+  // A Revit sheet already using the number: link that one instead (it's in the list above).
+  const inRevit = (t: Task) => c.model.sheets.find((s) => sameNumber(s.number, t.sheet_number)) ?? null
+  const can = rows.filter((t) => !inRevit(t))
+  const chosen = can.filter((t) => picked.has(t.id))
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const make = async () => {
+    setBusy(true)
+    try {
+      const r = await ask<CreateResult>('createSheets', { titleBlock: tb, sheets: chosen.map((t) => ({ key: t.id, number: t.sheet_number ?? '', name: t.title })) })
+      let made = 0
+      const failed: string[] = []
+      for (const t of chosen) {
+        const x = r[t.id]
+        if (x?.id) { linkRow(c, t, { id: x.id, number: x.number ?? '', name: t.title, views: [] }); made++ }
+        else failed.push(`${sheetLabel(t)}: ${x?.error ?? 'not made'}`)
+      }
+      setPicked(new Set())
+      c.say([made ? `Made ${made} sheet${made === 1 ? '' : 's'} in Revit and linked ${made === 1 ? 'it' : 'them'}.` : '', ...failed].filter(Boolean).join(' '))
+    } catch (e) { c.say(`Couldn’t make the sheets: ${e instanceof Error ? e.message : String(e)}`) }
+    finally { setBusy(false) }
+  }
+  return (
+    <>
+      <div className="rv-kicker rv-pad">In archMGMT, no Revit sheet yet ({rows.length})</div>
+      <ul className="rv-sheets quiet rv-make">
+        {rows.map((t) => {
+          const clash = inRevit(t)
+          return (
+            <li key={t.id}>
+              <label className="rv-sheetbtn" title={clash ? `Revit already has ${clash.number} ${clash.name}: link it in the list above` : 'Make this sheet in Revit'}>
+                <input type="checkbox" disabled={Boolean(clash) || busy} checked={picked.has(t.id)} onChange={() => toggle(t.id)} />
+                <span className="mono rv-no">{t.sheet_number ?? '—'}</span><span className="rv-name">{t.title}</span>
+              </label>
+              {clash ? <span className="muted small">in Revit as {clash.number}</span> : <span className="muted small">{phaseName(c, t.phase_id)}</span>}
+            </li>
+          )
+        })}
+      </ul>
+      {can.length > 0 && (
+        <div className="rv-pad rv-makebar">
+          <button className="linkbtn small" onClick={() => setPicked(chosen.length === can.length ? new Set() : new Set(can.map((t) => t.id)))}>{chosen.length === can.length ? 'None' : 'All'}</button>
+          <select className="field boxed" value={tb} onChange={(e) => setTb(e.target.value)} aria-label="Title block" disabled={!blocks}>
+            {!blocks && <option value="">Reading title blocks…</option>}
+            {blocks?.map((b) => <option key={b.id} value={b.id}>{b.name}{b.used ? ` (on ${b.used})` : ''}</option>)}
+            <option value="">No title block</option>
+          </select>
+          <button className="btn primary small" disabled={busy || chosen.length === 0} onClick={() => void make()}>
+            {busy ? 'Making…' : `Make ${chosen.length || ''} in Revit`.replace('  ', ' ')}
+          </button>
+        </div>
       )}
     </>
   )

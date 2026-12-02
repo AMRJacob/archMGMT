@@ -9,7 +9,10 @@ Adds **AMR › archMGMT** to Revit 2026 (the same AMR tab as Contours to Revit):
 - **Checklist on Sheet** shows or hides a small floating checklist in the top-right corner of the open sheet or view
   (also *Show on sheet* in the pane), with the same filters (Mine · Open · phase). It folds down to one line.
 - **Right-click** a sheet or view in the Project Browser or the drawing › **archMGMT**: *Show tasks*, *Add or link
-  sheets* (several at once), *Add a task…*.
+  sheets* (several at once), *Add a task…*, *New sheets from archMGMT…*.
+- **New sheets from archMGMT**: the pane's *All sheets* tab lists archMGMT sheets with no Revit sheet yet. Tick the
+  ones to make, pick a title block (the model's most used one is suggested), and *Make in Revit*: each is created with
+  archMGMT's number and name and linked. Sheets whose number Revit already has are greyed out (link those instead).
 
 The first time a model is opened, the pane asks which archMGMT project it belongs to (it suggests the one whose number
 matches Revit's Project Number). After that everyone who opens the model gets the same project. Sheets are linked one
@@ -55,7 +58,8 @@ release.
 ## Messages (page ⇄ add-in)
 
 Page → add-in: `hello`, `getModel`, `open` (a sheet or view by UniqueId), `setOverlay`, `showPane`, `overlaySize`,
-`openUrl`, `checkUpdate`, `installUpdate`, `setSheetLinks` (`values`: sheet UniqueId → archMGMT Sheet text). Replies: `{ type: "reply", id, ok, result | error }`.
+`openUrl`, `checkUpdate`, `installUpdate`, `setSheetLinks` (`values`: sheet UniqueId → archMGMT Sheet text), `getTitleBlocks`, `createSheets`
+(`sheets`: [{ key, number, name }], `titleBlock`: type UniqueId or blank → key → { id, number } | { error }). Replies: `{ type: "reply", id, ok, result | error }`.
 Add-in → page events: `viewChanged` (what's on screen), `modelChanged` (sheets added, renamed, placed; another model),
 `command` (a right-click command and the selected sheets/views), `overlay`.
 

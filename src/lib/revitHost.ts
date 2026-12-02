@@ -33,7 +33,11 @@ export interface UpdateStatus {
 }
 export interface HostInfo { host: 'revit' | 'mock'; version: string; revit: string; update?: UpdateStatus; overlay?: boolean }
 /** A right-click or ribbon command in Revit, aimed at the selected sheets or views. */
-export interface RevitCommand { name: 'show' | 'add' | 'task'; ids: string[]; at: number }
+export interface RevitCommand { name: 'show' | 'add' | 'task' | 'create'; ids: string[]; at: number }
+/** A title block type in the model; the first one listed is the most used. */
+export interface TitleBlock { id: string; name: string; used: number }
+/** createSheets reply, by the key sent with each sheet. */
+export type CreateResult = Record<string, { id?: string; number?: string; error?: string }>
 
 interface WebViewBridge {
   postMessage: (m: unknown) => void
@@ -125,6 +129,18 @@ export function ask<T = unknown>(type: string, payload: Record<string, unknown> 
     showPane: () => true,
     overlaySize: () => true,
     setSheetLinks: () => ({ written: 0, skipped: 0 }),
+    getTitleBlocks: () => [{ id: 'tb-1', name: 'AMR 30x42: E1 30x42 Horizontal', used: 7 }, { id: 'tb-2', name: 'AMR 24x36: 24x36', used: 0 }] satisfies TitleBlock[],
+    createSheets: () => {
+      const out: CreateResult = {}
+      for (const s of (payload.sheets ?? []) as { key: string; number: string; name: string }[]) {
+        if (MOCK_SHEETS.some((m) => m.number.toLowerCase() === s.number.toLowerCase())) { out[s.key] = { error: `Revit already has a sheet ${s.number}.` }; continue }
+        const id = `rv-new-${Math.random().toString(36).slice(2, 8)}`
+        MOCK_SHEETS.push({ id, number: s.number || '?', name: s.name, views: [] })
+        out[s.key] = { id, number: s.number }
+      }
+      window.setTimeout(() => emit('modelChanged', null), 0)
+      return out
+    },
     openUrl: () => { window.open(String(payload.url), '_blank'); return true },
     checkUpdate: () => update,
     installUpdate: () => update,

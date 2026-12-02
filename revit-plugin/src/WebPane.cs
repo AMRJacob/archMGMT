@@ -223,6 +223,16 @@ namespace ArchMgmt
                         foreach (var p in v.EnumerateObject()) values[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : "";
                     return await App.Instance.Jobs.Run(app => SheetLinkParam.Sync(app, values));
                 }
+                case "getTitleBlocks":
+                    return await App.Instance.Jobs.Run(app => SheetMaker.TitleBlocks(app));
+                case "createSheets":
+                {
+                    var list = new List<(string, string, string)>();
+                    if (msg.TryGetProperty("sheets", out var arr) && arr.ValueKind == JsonValueKind.Array)
+                        foreach (var e in arr.EnumerateArray()) list.Add((e.Str("key"), e.Str("number"), e.Str("name")));
+                    var tb = msg.Str("titleBlock");
+                    return await App.Instance.Jobs.Run(app => SheetMaker.Create(app, list, tb));
+                }
                 case "setOverlay":
                     return App.Instance.SetOverlay(msg.Bool("on"));
                 case "showPane":
