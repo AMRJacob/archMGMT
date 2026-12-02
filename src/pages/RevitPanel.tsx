@@ -206,6 +206,7 @@ export default function RevitPanel() {
       {revitMock && <MockBar />}
       <header className="rv-head">
         <div className="rv-brand"><span className="arch">arch</span><span className="mgmt">MGMT</span></div>
+        <span className="rv-head-right">
         {project && (
           <Pop align="right" title="Project" label={<span className="rv-project">{project.number ? `${project.number} · ` : ''}{project.name} ▾</span>}>
             {(close) => (
@@ -226,6 +227,9 @@ export default function RevitPanel() {
             )}
           </Pop>
         )}
+        {/* Reloads the whole page: everyone's latest changes, the model afresh, and any new version of this panel. */}
+        <button className="rv-refresh" title="Refresh: reload tasks, the model and the latest archMGMT" aria-label="Refresh" onClick={() => window.location.reload()}>⟳</button>
+        </span>
       </header>
 
       {revit.error && <p className="rv-note warn">{revit.error} <button className="linkbtn" onClick={() => void revit.refresh()}>Try again</button></p>}

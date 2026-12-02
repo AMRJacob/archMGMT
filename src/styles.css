@@ -1904,6 +1904,9 @@ section.todo-page .todo-filters select.field.boxed { width: auto !important; max
 .rv-brand .arch { font-family: 'Architects Daughter', 'Segoe Print', cursive; font-size: 17px; text-transform: uppercase; letter-spacing: 0.1em; }
 .rv-brand .mgmt { font-size: 14px; font-weight: 700; color: var(--accent); }
 .rv-head .pop { min-width: 0; }
+.rv-head-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rv-refresh { border: none; background: none; color: var(--side-ink, #d6dcd8); cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 4px; border-radius: 4px; opacity: 0.8; }
+.rv-refresh:hover { opacity: 1; background: rgba(255,255,255,0.1); }
 .rv-project { color: var(--side-ink, #d6dcd8); font-size: 12px; max-width: 190px; display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; cursor: pointer; }
 .rv-bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; flex-wrap: wrap; }
 .rv-bar.rv-sub { padding-top: 6px; gap: 14px; }
