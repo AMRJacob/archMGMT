@@ -8,7 +8,7 @@ import { insertMany, usingSampleData } from '../lib/data.ts'
 import { today } from '../lib/dates.ts'
 import { useProject } from '../lib/projectContext.ts'
 import { ask, inRevit, revitMock, sameNumber, useRevit, type RevitActive, type RevitModel, type RevitSheet, type RevitView, type UpdateStatus } from '../lib/revitHost.ts'
-import { carryRows, phaseOrder, phaseShort } from '../lib/sheetLinks.ts'
+import { carryRows, clashesWith, dupText, phaseOrder, phaseShort, sheetDuplicates, sheetLabel } from '../lib/sheetLinks.ts'
 import { guessSheetType, SHEET_TYPES, sheetRows, sheetTypeById } from '../lib/sheetTypes.ts'
 import { buildTree, childrenOf, isItem, progressOf, rolledDates, type Tree } from '../lib/tree.ts'
 import type { Person, Phase, Project, Task } from '../lib/types.ts'
@@ -77,6 +77,19 @@ function useFilters() {
     try { localStorage.setItem(FILTER_KEY, JSON.stringify(merged)) } catch { /* private mode */ }
   }
   return [f, set] as const
+}
+
+/** Sheets where "Keep archMGMT's" was picked, with the Revit number|name it was picked against (asks again if that changes). */
+const KEEP_KEY = 'archmgmt.revit.keepNames'
+function useKeptNames() {
+  const read = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KEEP_KEY) ?? '{}') as Record<string, string> } catch { return {} } }
+  const [m, setM] = useState(read)
+  const keep = (rowId: string, revit: string) => {
+    const next = { ...read(), [rowId]: revit }
+    setM(next)
+    try { localStorage.setItem(KEEP_KEY, JSON.stringify(next)) } catch { /* private mode */ }
+  }
+  return [m, keep] as const
 }
 
 export default function RevitPanel() {
@@ -532,6 +545,9 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
   const r = rolledDates(tree, row)
   const differs = !sameNumber(row.sheet_number, sheet.number) || (row.title ?? '').trim().toLowerCase() !== sheet.name.trim().toLowerCase()
   const [showViews, setShowViews] = useState(true)
+  const [keptMap, keep] = useKeptNames()
+  const kept = keptMap[row.id] === `${sheet.number}|${sheet.name}`
+  const dup = useMemo(() => dupText(sheetDuplicates(plan.tasks.rows).get(row.id)), [plan.tasks.rows, row.id])
   const viewTask = (v: RevitView) => plan.tasks.rows.find((t) => t.kind === 'task' && t.revit_id === v.id && t.phase_id === row.phase_id) ?? null
   const shown = (t: Task): boolean => passes(c, t)
   const list = kids.filter(shown)
@@ -562,10 +578,21 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
         <DateChip task={{ ...row, start_date: r.start, due_date: r.due }} onPatch={(x) => patch(row, x)} locked={r.rolled} />
         <div className="rv-progbar" aria-hidden="true"><i style={{ width: prog.total ? `${(100 * prog.done) / prog.total}%` : 0 }} /></div>
       </div>
-      {differs && (
-        <p className="rv-note small">Revit has <strong>{sheet.number} {sheet.name}</strong>.{' '}
-          <button className="linkbtn" onClick={() => patch(row, { sheet_number: sheet.number, title: sheet.name })}>Use Revit’s</button></p>
-      )}
+      {differs && !kept && (() => {
+        // Using Revit's would make this sheet match another one in the phase (not its own copies in other phases).
+        const clash = clashesWith(plan.tasks.rows, row.phase_id, row.id, sheet.number, sheet.name)
+        return (
+          <div className="rv-note small">
+            <div>Revit’s sheet is <strong>{sheet.number} {sheet.name}</strong>; archMGMT has <strong>{sheetLabel(row)}</strong>.</div>
+            {clash.length > 0 && <div className="rv-warn-line">⚠ {clash.map(sheetLabel).join(', ')} is already in this phase with that number or name. Using Revit’s makes a duplicate until one is renamed.</div>}
+            <div className="rv-note-actions">
+              <button className="linkbtn" onClick={() => patch(row, { sheet_number: sheet.number, title: sheet.name })}>Use Revit’s sheet number and name</button>
+              <button className="linkbtn" title="Leave archMGMT's number and name as they are (asks again if Revit's changes)" onClick={() => keep(row.id, `${sheet.number}|${sheet.name}`)}>Keep archMGMT’s</button>
+            </div>
+          </div>
+        )
+      })()}
+      {dup && <p className="rv-note warn small">⚠ Duplicate: {dup} Rename one of them in archMGMT to clear this.</p>}
       <ul className="rv-list">
         {list.map((t) => <Row key={t.id} c={c} t={t} depth={0} shown={shown} viewId={viewId} />)}
         {list.length === 0 && <li className="rv-none muted small">{kids.length ? `Nothing ${filterWords(c)} here (${kids.length} hidden by the filters).` : 'No tasks or subtasks yet.'}</li>}

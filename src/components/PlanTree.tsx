@@ -12,7 +12,7 @@ import { AssigneeChip, MilestoneMark, Pop, TaskControls } from './TaskChips.tsx'
 import { guessSheetType, nextSheetNumbers, SHEET_TYPES, sheetRows, sheetTypeById } from '../lib/sheetTypes.ts'
 import { childrenOf, descendants, isItem, isSheetWork, kindOf, progressOf, rolledDates, scheduledChildren, workGroupOf, type Tree, type WorkGroup } from '../lib/tree.ts'
 import { assigneesOf, assignPatch } from '../lib/assignees.ts'
-import { carryRows, phaseOrder, phaseShort, phasesOfSheet, sheetsBefore, typeHint } from '../lib/sheetLinks.ts'
+import { carryRows, phaseOrder, phaseShort, phasesOfSheet, sheetsBefore, typeHint, sheetDuplicates, dupText } from '../lib/sheetLinks.ts'
 import Modal from './Modal.tsx'
 import { KIND_RANK, type Person, type Phase, type Task, type TaskKind } from '../lib/types.ts'
 
@@ -116,6 +116,7 @@ export default function PlanTree({
   // Sheets from earlier phases: carry some into this phase ('add'), or make a sheet the same as one ('link').
   const [carryPick, setCarryPick] = useState<{ mode: 'add' } | { mode: 'link'; sheet: Task } | null>(null)
   const allRows = [...tree.byId.values()]
+  const dups = sheetDuplicates(allRows)
 
   /** Carry sheets into a phase as linked copies (the sources get a link id if they had none). */
   async function carryInto(sources: Task[], ph: Phase) {
@@ -500,6 +501,9 @@ export default function PlanTree({
           <TextField value={t.sheet_number ?? null} placeholder="Section" className="sheet-no section-no mono" onSave={(v) => onPatch(t, { sheet_number: v }, false)} />
         )}
         <div className="trow-title">{title(t, kind === 'sheet' || kind === 'section' ? 'sheet-title' : '')}</div>
+        {kind === 'sheet' && dups.has(t.id) && (
+          <span className="dup-chip" title={`${dupText(dups.get(t.id))} Rename one of them to clear this.`}>⚠ Duplicate</span>
+        )}
         {kind === 'sheet' && t.sheet_link && (() => {
           const in_ = phasesOfSheet(allRows, phases, t)
           if (in_.length < 2) return null

@@ -82,3 +82,48 @@ export function carryRows(source: Task, phase: Phase, opts: { sortOrder: number;
 
 /** A sheet's type for a hint line, unless its name already says it. */
 export const typeHint = (t: Task) => { const n = sheetTypeById(t.sheet_type)?.name; return n && n !== t.title ? `${n} · ` : '' }
+
+const numKey = (s: string | null | undefined) => (s ?? '').replace(/[\s._-]+/g, '').toUpperCase()
+const nameKey = (s: string | null | undefined) => (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+
+/** Other sheets in the same phase as a sheet that have the same number, and the same name. */
+export interface SheetDup { number: Task[]; name: Task[] }
+
+/**
+ * Sheets that share a number or a name with another sheet in the same phase (copies of one drawing in different
+ * phases don't count). Keyed by task id; sheets with no duplicate aren't in the map.
+ */
+export function sheetDuplicates(tasks: Iterable<Task>): Map<string, SheetDup> {
+  const byPhase = new Map<string, Task[]>()
+  for (const t of tasks) if (t.kind === 'sheet') byPhase.set(t.phase_id ?? '', [...(byPhase.get(t.phase_id ?? '') ?? []), t])
+  const out = new Map<string, SheetDup>()
+  for (const list of byPhase.values()) {
+    for (const t of list) {
+      const n = numKey(t.sheet_number), m = nameKey(t.title)
+      const number = n ? list.filter((o) => o.id !== t.id && numKey(o.sheet_number) === n) : []
+      const name = m ? list.filter((o) => o.id !== t.id && nameKey(o.title) === m) : []
+      if (number.length || name.length) out.set(t.id, { number, name })
+    }
+  }
+  return out
+}
+
+/** Sheets in `phaseId` (other than `except`) that a number/name would clash with. */
+export function clashesWith(tasks: Iterable<Task>, phaseId: string | null | undefined, except: string, number: string, name: string): Task[] {
+  const n = numKey(number), m = nameKey(name)
+  return [...tasks].filter((o) => o.kind === 'sheet' && o.id !== except && (o.phase_id ?? '') === (phaseId ?? '') &&
+    ((n && numKey(o.sheet_number) === n) || (m && nameKey(o.title) === m)))
+}
+
+/** "A102 Floor plan" */
+export const sheetLabel = (t: Pick<Task, 'sheet_number' | 'title'>) => `${t.sheet_number ?? ''} ${t.title}`.trim()
+
+/** One line describing a sheet's duplicates, or null. */
+export function dupText(d: SheetDup | undefined): string | null {
+  if (!d) return null
+  const parts: string[] = []
+  if (d.number.length) parts.push(`number as ${d.number.map(sheetLabel).join(', ')}`)
+  const nameOnly = d.name.filter((o) => !d.number.includes(o))
+  if (nameOnly.length) parts.push(`name as ${nameOnly.map(sheetLabel).join(', ')}`)
+  return parts.length ? `Same ${parts.join('; same ')} in this phase.` : null
+}
