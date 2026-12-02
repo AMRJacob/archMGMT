@@ -124,6 +124,7 @@ export function ask<T = unknown>(type: string, payload: Record<string, unknown> 
     setOverlay: () => { mock.overlay = Boolean(payload.on); return mock.overlay },
     showPane: () => true,
     overlaySize: () => true,
+    setSheetLinks: () => ({ written: 0, skipped: 0 }),
     openUrl: () => { window.open(String(payload.url), '_blank'); return true },
     checkUpdate: () => update,
     installUpdate: () => update,

@@ -16,8 +16,13 @@ matches Revit's Project Number). After that everyone who opens the model gets th
 by one or all together (*All sheets › Add all*): a Revit sheet whose number matches an archMGMT sheet is linked to it;
 the rest are added, with their type's standard subtasks, to the phase picked in the filter (or the one today falls in).
 
-Nothing is written into the .rvt. Links are kept in archMGMT's database by Revit UniqueId (`tasks.revit_id`,
-`projects.revit_models`), which is the same for everyone working in a shared model.
+Links are kept in archMGMT's database by Revit UniqueId (`tasks.revit_id`, `projects.revit_models`), which is the same
+for everyone working in a shared model. The one thing written into the .rvt is the **archMGMT Sheet** shared parameter
+on sheets (Identity Data, GUID `5abcee35-bce3-47f4-8162-b44785826b29`): the archMGMT sheet each Revit sheet is linked
+to ("A101 Floor Plan"), blank when it isn't. The docked pane adds the parameter the first time it opens a linked model
+and keeps it current; only sheets whose value changed are written (one *archMGMT sheet links* undo step). In a shared
+model, sheets borrowed by someone else are skipped until they're free. It isn't editable in Properties; link and
+unlink in the pane. Use it in a Project Browser organization (filter, group or sort sheets) or a sheet list schedule.
 
 ## Install (for coworkers)
 
@@ -50,7 +55,7 @@ release.
 ## Messages (page ⇄ add-in)
 
 Page → add-in: `hello`, `getModel`, `open` (a sheet or view by UniqueId), `setOverlay`, `showPane`, `overlaySize`,
-`openUrl`, `checkUpdate`, `installUpdate`. Replies: `{ type: "reply", id, ok, result | error }`.
+`openUrl`, `checkUpdate`, `installUpdate`, `setSheetLinks` (`values`: sheet UniqueId → archMGMT Sheet text). Replies: `{ type: "reply", id, ok, result | error }`.
 Add-in → page events: `viewChanged` (what's on screen), `modelChanged` (sheets added, renamed, placed; another model),
 `command` (a right-click command and the selected sheets/views), `overlay`.
 

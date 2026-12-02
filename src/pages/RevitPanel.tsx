@@ -18,7 +18,8 @@ import { useProjectPlan } from '../lib/useProjectPlan.ts'
  * The panel the Revit add-in shows: docked at the side of Revit (the full panel) and as a small floating
  * checklist on the sheet (?mode=overlay). It follows whatever sheet or view is open in Revit and shows that
  * sheet's tasks for the phase being worked on. Linking is by Revit UniqueId, kept on the app's rows
- * (tasks.revit_id, projects.revit_models), so nothing is written into the model.
+ * (tasks.revit_id, projects.revit_models). The add-in also copies each sheet's link into the model's "archMGMT Sheet"
+ * parameter, for Project Browser filters.
  */
 
 const SITE = 'https://amrjacob.github.io/archMGMT/'
@@ -138,6 +139,32 @@ export default function RevitPanel() {
     /* eslint-enable react-hooks/set-state-in-effect */
     // oxlint-disable-next-line react/exhaustive-deps
   }, [cmd, ready])
+
+  // Copy each sheet's link into the model's "archMGMT Sheet" parameter (blank when not linked), so the Project
+  // Browser can filter or group by it. The docked pane does this; the add-in writes only the sheets that differ.
+  const linkValues = useMemo(() => {
+    if (compact || !project || !model?.open || plan.tasks.loading || plan.phases.loading) return null
+    const rank = new Map(phases.map((p, i) => [p.id, i]))
+    const latest = new Map<string, Task>()
+    for (const t of plan.tasks.rows) {
+      if (t.kind !== 'sheet' || !t.revit_id) continue
+      const prev = latest.get(t.revit_id)
+      if (!prev || (rank.get(t.phase_id ?? '') ?? -1) > (rank.get(prev.phase_id ?? '') ?? -1)) latest.set(t.revit_id, t)
+    }
+    const label = (t: Task | undefined) => (t ? `${t.sheet_number ?? ''} ${t.title}`.trim() : '')
+    return Object.fromEntries(model.sheets.map((s) => [s.id, label(latest.get(s.id))]))
+  }, [compact, project, model, plan.tasks.loading, plan.phases.loading, plan.tasks.rows, phases])
+  const linkKey = linkValues ? JSON.stringify(linkValues) : ''
+  useEffect(() => {
+    if (!linkKey) return
+    const t = window.setTimeout(() => {
+      void ask<{ written: number; skipped: number }>('setSheetLinks', { values: JSON.parse(linkKey) as Record<string, string> })
+        .then((r) => { if (r.skipped) say(`${r.skipped} sheet${r.skipped === 1 ? ' is' : 's are'} borrowed by someone else; their archMGMT Sheet parameter updates later.`) })
+        .catch((e: Error) => say(`Couldn't update the archMGMT Sheet parameter: ${e.message}`))
+    }, 1500)
+    return () => window.clearTimeout(t)
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [linkKey])
 
   // The floating panel tells the add-in how tall it needs to be.
   const root = useRef<HTMLDivElement>(null)

@@ -216,6 +216,13 @@ namespace ArchMgmt
                     return await App.Instance.Jobs.Run(app => ModelInfo.Get(app));
                 case "open":
                     return await App.Instance.Jobs.Run(app => ModelInfo.Open(app, msg.Str("id")));
+                case "setSheetLinks":
+                {
+                    var values = new Dictionary<string, string>();
+                    if (msg.TryGetProperty("values", out var v) && v.ValueKind == JsonValueKind.Object)
+                        foreach (var p in v.EnumerateObject()) values[p.Name] = p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : "";
+                    return await App.Instance.Jobs.Run(app => SheetLinkParam.Sync(app, values));
+                }
                 case "setOverlay":
                     return App.Instance.SetOverlay(msg.Bool("on"));
                 case "showPane":

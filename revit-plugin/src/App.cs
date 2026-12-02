@@ -15,9 +15,10 @@ namespace ArchMgmt
 {
     /// <summary>
     /// archMGMT in Revit: a docked pane and an optional floating checklist, both showing the web app's /revit page,
-    /// which follows the sheet or view that's open. The add-in only reads the model (sheets, views, what's active)
-    /// and opens views on request; links between Revit sheets and archMGMT sheets are kept in archMGMT's database
-    /// by Revit UniqueId, so nothing is written into the .rvt.
+    /// which follows the sheet or view that's open. The add-in reads the model (sheets, views, what's active) and opens
+    /// views on request. Links between Revit sheets and archMGMT sheets are kept in archMGMT's database by Revit
+    /// UniqueId; the one thing written into the .rvt is a copy of each sheet's link in the "archMGMT Sheet" parameter
+    /// (SheetLinkParam), for Project Browser filters and schedules.
     /// </summary>
     public class App : IExternalApplication
     {
@@ -71,7 +72,7 @@ namespace ArchMgmt
             };
             panel.AddItem(over);
 
-            try { app.RegisterContextMenu(typeof(App).FullName, new SheetMenu()); }
+            try { app.RegisterContextMenu("archMGMT", new SheetMenu()); }
             catch (Exception ex) { Debug.WriteLine(ex); }
 
             Updater.StartBackground();
@@ -277,24 +278,24 @@ namespace ArchMgmt
     [Transaction(TransactionMode.Manual)] public class AddSheets : SheetCommand { protected override string Name => "add"; }
     [Transaction(TransactionMode.Manual)] public class AddTask : SheetCommand { protected override string Name => "task"; }
 
-    /// <summary>Adds an archMGMT flyout to Revit's right-click menus (drawing area and Project Browser).</summary>
+    /// <summary>
+    /// The archMGMT commands in Revit's right-click menus (drawing area and Project Browser). Revit puts each add-in's
+    /// items under a flyout named by RegisterContextMenu, so they go straight in: right-click › archMGMT › command.
+    /// </summary>
     public class SheetMenu : IContextMenuCreator
     {
         public void BuildContextMenu(ContextMenu menu)
         {
             var asm = typeof(App).Assembly.Location;
-            var sub = new ContextMenu();
             var show = new CommandMenuItem("Show tasks", typeof(ShowTasks).FullName, asm);
             show.SetAvailabilityClassName(typeof(ProjectOpen).FullName);
-            sub.AddItem(show);
+            menu.AddItem(show);
             var add = new CommandMenuItem("Add or link sheets", typeof(AddSheets).FullName, asm);
             add.SetAvailabilityClassName(typeof(ProjectOpen).FullName);
-            sub.AddItem(add);
+            menu.AddItem(add);
             var task = new CommandMenuItem("Add a task…", typeof(AddTask).FullName, asm);
             task.SetAvailabilityClassName(typeof(ProjectOpen).FullName);
-            sub.AddItem(task);
-            menu.AddItem(new SeparatorItem());
-            menu.AddItem(new SubMenuItem("archMGMT", sub));
+            menu.AddItem(task);
         }
     }
 
