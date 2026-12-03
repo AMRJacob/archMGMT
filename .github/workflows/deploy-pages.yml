@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
 # Runs on every push to main once Pages is enabled (Settings → Pages → Source: GitHub Actions).
-# Supabase keys go in Settings → Secrets and variables → Actions.
+# The database address is in src/lib/supabase.ts; no secrets are needed to build.
 on:
   push:
     branches: [main]
@@ -30,9 +30,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

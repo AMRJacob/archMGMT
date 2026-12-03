@@ -20,7 +20,7 @@ const SECTIONS = [
   { id: 'general', name: 'General', blurb: 'How the app looks for you.' },
   { id: 'branding', name: 'Branding & Printing', blurb: 'Client brand colours and what printed meeting notes carry.' },
   { id: 'wishlist', name: 'Wishlist & Errors', blurb: 'Ask for something the app should do, or tell us what’s not working. Everyone can see the list and its status.' },
-  { id: 'access', name: 'Access', blurb: 'Your account, and who can sign in to archMGMT.' },
+  { id: 'access', name: 'Access', blurb: 'Your account, who can sign in, and which projects each person sees. Sign-ins are shared with CAzen.' },
   { id: 'data', name: 'Data', blurb: 'Where data lives, how much room it takes, backups and sample data.' },
 ] as const
 type SectionId = (typeof SECTIONS)[number]['id']
@@ -133,13 +133,13 @@ export default function Settings() {
             {usingSampleData ? (
               <p><strong>In this browser only.</strong> Download a backup regularly; the backup file is also how this data moves into the shared database.</p>
             ) : (
-              <p><strong>In the shared database.</strong> Everyone signed in with an @amr-architects.com address (or added to the access list) sees the same data.</p>
+              <p><strong>In the database archMGMT shares with CAzen.</strong> A project, its people and its sign-ins are the same in both apps. Each person sees the projects they have been added to; firm admins see every project.</p>
             )}
           </div>
             <StorageUsage />
           <div className="card pad">
             <h2>Backup and Restore</h2>
-            <p className="muted">A backup is one file with every person, project, phase, task and time-off entry.</p>
+            <p className="muted">A backup is one file with every person, phase, task and time-off entry, and the projects you can see. It covers archMGMT’s side only: CAzen’s drawings, field notes and pay applications aren’t in it.</p>
             <div className="row-gap">
               <button className="btn primary" onClick={backup} disabled={busy}>Download backup</button>
               <button className="btn" onClick={() => file.current?.click()} disabled={busy}>Restore from backup…</button>

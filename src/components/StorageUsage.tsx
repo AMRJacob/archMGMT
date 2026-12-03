@@ -13,7 +13,7 @@ export default function StorageUsage() {
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
     if (!supabase) return
-    void supabase.rpc('storage_usage').then(({ data, error }) => { if (error) setErr(error.message); else setU(data as typeof u) })
+    void supabase.rpc('database_usage').then(({ data, error }) => { if (error) setErr(error.message); else setU(data as typeof u) })
   }, [])
   if (!supabase) return null
   const share = u ? u.database_bytes / PLAN.bytes : 0
@@ -28,7 +28,7 @@ export default function StorageUsage() {
           <p><strong>{mb(u.database_bytes)}</strong> of {mb(PLAN.bytes)} used ({(share * 100).toFixed(share < 0.1 ? 1 : 0)}%) · {PLAN.name}</p>
           <div className={`usage-bar${share > 0.8 ? ' high' : ''}`}><span style={{ width: `${Math.max(0.5, Math.min(100, share * 100))}%` }} /></div>
           <p className="muted small">
-            archMGMT’s own data is {mb(app)}; the rest is the database’s built-in system tables. Supabase suggests planning an upgrade well before the limit
+            archMGMT and CAzen share this database: their tables together are {mb(app)}; the rest is the database’s built-in system tables. CAzen’s drawings and photos are files kept elsewhere and aren’t counted here. Supabase suggests planning an upgrade well before the limit
             (the Pro plan includes 8 GB).
           </p>
           <table className="table usage-table">

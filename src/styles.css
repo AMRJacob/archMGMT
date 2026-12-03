@@ -2024,3 +2024,13 @@ html:has(.rv-overlay), html:has(.rv-overlay) body { background: var(--panel); ov
 .rv-make input[type=checkbox] { margin: 0; }
 .rv-makebar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rv-makebar select.field { flex: 1; min-width: 120px; font-size: 12px; }
+
+/* Access by project (shared with CAzen) */
+.access-projects { min-width: 280px; max-height: 320px; overflow: auto; }
+.access-projects .pm-item { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.project-access { min-width: 300px; padding: 4px 8px 8px; }
+.project-access p { margin: 4px 0 8px; }
+.pa-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; }
+.pa-add { display: flex; gap: 6px; margin-top: 8px; }
+.pa-add .field.boxed { flex: 1; width: auto; }
+.project-access input[readonly] { width: 100%; margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }

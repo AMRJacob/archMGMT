@@ -2,7 +2,7 @@
 //   POST { url } → { colors: ['#4b2e83', …], neutrals: ['#222222', …], title }
 // Reads the page, its <meta name="theme-color">, <style> blocks, style="" attributes and up to six linked
 // stylesheets; counts every colour; merges near-duplicates; returns the most-used ones (brand colours first,
-// greys/near-black/near-white apart as "neutrals"). Signed-in archMGMT members only.
+// greys/near-black/near-white apart as "neutrals"). Signed-in firm members only.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const cors = {
@@ -75,18 +75,16 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
 
-  // Members only (an @amr-architects.com account or someone on the access list).
+  // Firm members only.
   const service = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '')
   const { data: who } = await service.auth.getUser(token)
-  const email = who?.user?.email?.toLowerCase()
-  if (!email) return json({ error: 'Sign in first.' }, 401)
-  if (!email.endsWith('@amr-architects.com')) {
-    const { data: ok } = await service.from('app_access').select('email').eq('email', email).maybeSingle()
-    if (!ok) return json({ error: 'You don’t have access to archMGMT.' }, 403)
-  }
+  if (!who?.user) return json({ error: 'Sign in first.' }, 401)
+  // Anyone in a firm (the database is shared with CAzen; migration 0031).
+  const { data: firms } = await service.from('firm_members').select('firm_id').eq('user_id', who.user.id).limit(1)
+  if (!firms?.length) return json({ error: 'You don’t have access to archMGMT.' }, 403)
 
   let body: { url?: string } = {}
   try { body = await req.json() } catch { /* empty */ }

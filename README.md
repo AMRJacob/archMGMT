@@ -139,15 +139,19 @@ tried right away. **Reset sample data** in the sidebar restores the original set
 
 ## Shared database (live)
 
-- Supabase project **archMGMT** (AMR organization), `https://foaehycyfaosjipzdvxe.supabase.co`.
+- Supabase project **CAzen** (AMR organization), `https://keoxhzjfhxkgwavorhgk.supabase.co`: since 12/3/2026 archMGMT and CAzen share one database (projects, people and sign-ins are the same in both; `supabase/migrations/0031`). The old **archMGMT** project (`foaehycyfaosjipzdvxe`) is kept, read-only, as it stood at the move.
   The publishable key is in `src/lib/supabase.ts`; it is meant for browser code. Access is decided by the
-  database rules: only signed-in **@amr-architects.com** addresses, or emails added to the `app_access`
-  table, can read or change anything (migrations 0004, 0005).
-- Migrations 0001–0005 are applied. New database changes go in new numbered files (add-only).
-- **Adding people:** Settings & data → *Who has access* (admins only, listed in `app_admins`). Enter an email to get a
-  one-time sign-in link to send yourself; nothing is emailed. Opening it lets them choose a password. Existing
-  people can get a password-reset link or lose access. Runs through the `sign-in-link` edge function.
-- Turn off "Allow new users to sign up" in Supabase so accounts only come from these links. To add someone: Supabase → Authentication → Users → **Invite user**.
+  database rules, and they are CAzen's: a person sees the projects they have been put on (`project_members`);
+  firm owners and admins (`firm_members`) see every project. The staff list, brand palettes and wishlist are
+  shared across the firm.
+- Migrations 0001–0030 describe the old archMGMT database. From 0031 on they are run on the CAzen database
+  and only add to it; nothing CAzen uses is changed or removed.
+- Project columns with another name in the database: this app's `status` is `pm_status` and its `client` is
+  `owner_name` (CAzen's column). `src/lib/data.ts` translates on the way in and out.
+- **Adding people:** Settings & data → *Who has access* (firm admins). Enter an email and tick their projects;
+  someone new gets a one-time sign-in link to send yourself, and nothing is emailed. Runs through CAzen's
+  `invite-user` edge function. Anyone on a project can add a person to it from the project's Overview.
+- A project can't be deleted from archMGMT once it has construction records in CAzen; archive it instead.
   For someone outside AMR (e.g. a consultant), also add their email to `app_access` (Table Editor).
 - Supabase → Authentication → URL Configuration: Site URL `https://amrjacob.github.io/archMGMT/`
   (so invite and reset links open the app).

@@ -5,6 +5,7 @@ import PersonOptions from '../components/PersonOptions.tsx'
 import { MilestoneMark, TaskControls } from '../components/TaskChips.tsx'
 import PlanTree, { type PhaseAdd } from '../components/PlanTree.tsx'
 import ProjectTeam from '../components/ProjectTeam.tsx'
+import { ProjectAccess } from '../components/AccessManager.tsx'
 import { BuildingTypeField } from '../components/ProjectDetailsDialog.tsx'
 import RowColumnsHeader from '../components/RowColumnsHeader.tsx'
 import { useRowLayout } from '../lib/rowColumns.ts'
@@ -13,6 +14,7 @@ import PhaseEditor from '../components/PhaseEditor.tsx'
 import { usePhone } from '../lib/phone.ts'
 import { PhaseClearDialog, PhaseSetupDialog } from '../components/SetupDialogs.tsx'
 import { insertMany, removeMany } from '../lib/data.ts'
+import { notify } from '../lib/live.ts'
 import { deletePhaseQuestion, phaseContents } from '../lib/phaseWork.ts'
 import { buildTree, isWorkLeaf } from '../lib/tree.ts'
 import { addDays, daysBetween, formatDate, maxDate, minDate, nextMonday, shortDate, today } from '../lib/dates.ts'
@@ -149,7 +151,7 @@ export default function ProjectDetail() {
 
   async function deleteProject() {
     if (!window.confirm(`Permanently delete "${project?.name}" with all its phases and tasks? This can't be undone. Download a backup in Settings first if you might need it.`)) return
-    await projects.drop(id)
+    try { await projects.drop(id) } catch (e) { notify(e instanceof Error ? e.message : String(e), 'warn'); return }
     navigate('/')
   }
 
@@ -304,6 +306,7 @@ export default function ProjectDetail() {
         </div>
         <div className="team-row"><span className="team-label">Team</span>
           <ProjectTeam project={project} people={people.rows} onChange={(team) => projects.patch(id, { team })} />
+          {session && <ProjectAccess project={project} />}
         </div>
         <label className="notes">Notes<TextField multiline value={project.notes} placeholder="Scope, contract notes…" onSave={(v) => projects.patch(id, { notes: v })} /></label>
       </header>

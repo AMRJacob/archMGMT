@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
+import { notify } from '../lib/live.ts'
 import { useTableText } from '../lib/prefs.ts'
 import { useNavigate } from 'react-router-dom'
 import { useRows } from '../lib/data.ts'
@@ -248,7 +249,7 @@ export default function Projects() {
     const nTasks = tasks.rows.filter((x) => x.project_id === p.id).length
     const what = [nPhases && `${nPhases} phase${nPhases === 1 ? '' : 's'}`, nTasks && `${nTasks} task${nTasks === 1 ? '' : 's'}, sheets and milestones`].filter(Boolean).join(' and ')
     if (!window.confirm(`Permanently delete "${[p.number, p.name].filter(Boolean).join(' ')}"${what ? ` with its ${what}` : ''}? This can't be undone. (Settings has a backup download.)`)) return
-    await projects.drop(p.id)
+    try { await projects.drop(p.id) } catch (e) { notify(e instanceof Error ? e.message : String(e), 'warn'); return }
     void phases.reload(); void tasks.reload()
   }
   const menuItems = (p: Project): MenuItem[] => [

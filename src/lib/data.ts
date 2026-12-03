@@ -172,6 +172,19 @@ export async function importAll(b: Backup): Promise<number> {
     for (const t of TABLES) {
       const rows = b.tables[t] ?? []
       if (!rows.length) continue
+      if (t === 'projects') {
+        // Projects can't be upserted in the shared database (new ones are made by a function): update
+        // the ones that exist, make the ones that don't.
+        for (const row of rows) {
+          const { id, firm_id: _f, ...rest } = toDb('projects', row as Record<string, unknown>)
+          void _f
+          const had = await supabase.from('projects').update(rest as never).eq('id', id as string).select('id')
+          if (had.error) throw readable(had.error)
+          if (!had.data?.length) await insertProject(row as Record<string, unknown>)
+          n++
+        }
+        continue
+      }
       const { error } = await supabase.from(t).upsert(rows as never)
       if (error) throw error
       n += rows.length
@@ -234,6 +247,52 @@ function deleteLocal(s: Store, table: TableName, id: string) {
   }
 }
 
+// ---------- the shared database's shape ----------
+//
+// archMGMT and CAzen share one projects table (migration 0031). Two of its columns have other names
+// there than in this app: our "status" is pm_status (CAzen's own status column means active / closed /
+// archived) and our "client" is CAzen's owner_name. Everything else in the app sees the names it always has.
+
+function fromDb<T>(table: TableName, row: unknown): T {
+  if (table !== 'projects' || !row) return row as T
+  const { pm_status, owner_name, status, ...rest } = row as Record<string, unknown>
+  return { ...rest, status: pm_status ?? 'active', client: owner_name ?? null, ca_status: status } as T
+}
+
+function toDb(table: TableName, row: Record<string, unknown>): Record<string, unknown> {
+  if (table !== 'projects') return row
+  const { status, client, ca_status: _ca, pm_status: _pm, owner_name: _on, ...rest } = row
+  void _ca; void _pm; void _on
+  const out: Record<string, unknown> = { ...rest }
+  if (status !== undefined) out.pm_status = status
+  if (client !== undefined) out.owner_name = client
+  return out
+}
+
+/** Database refusals a person can act on, in plain words. */
+function readable(e: { message?: string; code?: string }): Error {
+  if (e.code === '23505' && /projects_firm_number/.test(e.message ?? '')) return new Error('Another project already has that number.')
+  if (e.code === '23502' && /"number"/.test(e.message ?? '')) return new Error('A project needs a number (CAzen uses it too).')
+  return e as Error
+}
+
+/**
+ * A new project. Projects are made by a database function so whoever makes one is put on it (access
+ * is per project); the rest of its details are saved straight after.
+ */
+async function insertProject<T>(row: Record<string, unknown>): Promise<T> {
+  const id = (row.id as string | undefined) ?? crypto.randomUUID()
+  markMine(id)
+  const { data, error } = await supabase!.rpc('new_project', { p_name: String(row.name ?? 'New project'), p_number: (row.number as string | null) ?? null, p_id: id })
+  if (error) throw readable(error)
+  const { id: _i, name: _n, number: _no, firm_id: _f, ...more } = toDb('projects', row)
+  void _i; void _n; void _no; void _f
+  if (!Object.keys(more).length) return fromDb<T>('projects', data)
+  const saved = await supabase!.from('projects').update(more as never).eq('id', id).select().single()
+  if (saved.error) throw readable(saved.error)
+  return fromDb<T>('projects', saved.data)
+}
+
 // ---------- public API ----------
 
 export async function list<T>(table: TableName, match: Match = {}): Promise<T[]> {
@@ -243,7 +302,7 @@ export async function list<T>(table: TableName, match: Match = {}): Promise<T[]>
     for (const [k, v] of Object.entries(match)) q = v === null ? q.is(k, null) : q.eq(k, v)
     const { data, error } = await q
     if (error) throw error
-    return data as T[]
+    return (data as unknown[]).map((r) => fromDb<T>(table, r))
   }
   const rows = readStore()[table] ?? []
   return rows.filter((r) => Object.entries(match).every(([k, v]) => r[k] === v)) as unknown as T[]
@@ -251,6 +310,7 @@ export async function list<T>(table: TableName, match: Match = {}): Promise<T[]>
 
 export async function insert<T>(table: TableName, row: Partial<T>): Promise<T> {
   if (supabase) {
+    if (table === 'projects') return insertProject<T>(row as Record<string, unknown>)
     const withId = { id: crypto.randomUUID(), ...row }
     markMine(withId.id)
     const { data, error } = await supabase.from(table).insert(withId as never).select().single()
@@ -266,6 +326,11 @@ export async function insert<T>(table: TableName, row: Partial<T>): Promise<T> {
 
 export async function insertMany<T>(table: TableName, rows: Partial<T>[]): Promise<T[]> {
   if (supabase) {
+    if (table === 'projects') {
+      const made: T[] = []
+      for (const r of rows) made.push(await insertProject<T>(r as Record<string, unknown>))
+      return made
+    }
     // Rows in one batch can have different fields (a task and its checklist items). Give every row an id
     // up front and let columns a row leaves out take their database default instead of NULL; otherwise
     // the whole batch fails (e.g. a NULL id or assignee list).
@@ -295,18 +360,19 @@ export class StaleError extends Error {
  * Save changes to one row. With `seen` (the row's updated_at when we loaded it), the save only goes through
  * if nobody else has changed the row since; otherwise it throws StaleError. Returns the row's new updated_at.
  */
-export async function update<T>(table: TableName, id: string, patch: Partial<T>, seen?: string): Promise<string | undefined> {
+export async function update<T>(table: TableName, id: string, changes: Partial<T>, seen?: string): Promise<string | undefined> {
   if (supabase) {
     markMine(id)
+    const patch = toDb(table, changes as Record<string, unknown>)
     if (!seen) {
       const { error } = await supabase.from(table).update(patch as never).eq('id', id)
-      if (error) throw error
+      if (error) throw readable(error)
       return
     }
     let expect = seen
     for (let i = 0; i < 4; i++) {
       const { data, error } = await supabase.from(table).update(patch as never).eq('id', id).eq('updated_at', expect).select('updated_at')
-      if (error) throw error
+      if (error) throw readable(error)
       const row = (data as { updated_at: string }[])[0]
       if (row) return row.updated_at
       // Not saved: see who changed it. Our own earlier save (two quick edits) is fine: try again on top of it.
@@ -320,12 +386,24 @@ export async function update<T>(table: TableName, id: string, patch: Partial<T>,
     throw new StaleError(null)
   }
   const s = readStore()
-  s[table] = s[table].map((r) => (r.id === id ? { ...r, ...patch } : r))
+  s[table] = s[table].map((r) => (r.id === id ? { ...r, ...changes } : r))
   writeStore(s)
 }
 
 export async function remove(table: TableName, id: string): Promise<void> {
   if (supabase) {
+    if (table === 'projects') {
+      // Deleting a project deletes everything under it, and in the shared database that includes its
+      // construction records in CAzen. Those are never removed from here.
+      const ca = await supabase.rpc('project_ca_records', { p_project: id })
+      if (ca.error) throw ca.error
+      if (Number(ca.data) > 0) throw new Error(`This project has ${Number(ca.data).toLocaleString()} construction records in CAzen (drawings, field notes, pay applications…), so it can’t be deleted from archMGMT. Archive it instead.`)
+      markMine(id)
+      const gone = await supabase.from(table).delete().eq('id', id).select('id')
+      if (gone.error) throw gone.error
+      if (!gone.data?.length) throw new Error('Only a firm admin can delete a project. You can archive it instead.')
+      return
+    }
     markMine(id)
     const { error } = await supabase.from(table).delete().eq('id', id)
     if (error) throw error
@@ -478,9 +556,9 @@ export function useRows<T extends { id: string }>(table: TableName, match: Match
   const drop = useCallback(
     async (id: string) => {
       setRows((rs) => rs.filter((r) => r.id !== id))
-      await remove(table, id)
+      try { await remove(table, id) } catch (e) { void reload(); throw e }
     },
-    [table],
+    [table, reload],
   )
 
   return { rows, loading, error, reload, patch, add, drop }
