@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
-  addToProject, amIAdmin, invite, listFirmPeople, listProjectAccess, listProjectPeople, myFirm, removeFromFirm, removeFromProject,
+  amIAdmin, invite, listFirmPeople, listProjectPeople, myFirm, removeFromFirm, removeFromProject,
   type FirmPerson, type ProjectPerson,
 } from '../lib/access.ts'
 import { insert, list, useRows } from '../lib/data.ts'
@@ -12,7 +12,7 @@ import type { Person, Project } from '../lib/types.ts'
 /**
  * Settings → Who has access (firm admins only). Sign-ins, the firm and project membership are shared
  * with CAzen (src/lib/access.ts). Add someone by email to get a one-time sign-in link to send them
- * yourself; no email is sent by the app. Tick the projects each person can open.
+ * yourself; no email is sent by the app. Who sees a project is set on its Overview (ProjectPeople, below).
  */
 /** "Today, 2:41 PM", "Yesterday, 9:05 AM" or "Nov 3, 2026, 2:41 PM", in this computer's time zone. */
 function signedIn(iso: string): string {
@@ -28,20 +28,16 @@ function signedIn(iso: string): string {
 export default function AccessManager({ myEmail }: { myEmail: string | undefined }) {
   const [firm, setFirm] = useState<{ id: string; name: string } | null>(null)
   const [rows, setRows] = useState<FirmPerson[] | null>(null)
-  const [onProjects, setOnProjects] = useState<Map<string, Set<string>>>(new Map())
   const [denied, setDenied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [team, setTeam] = useState<'staff' | 'consultant' | 'none'>('staff')
-  const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [link, setLink] = useState<{ email: string; url: string | null; note: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const people = useRows<Person>('people')
   const { projects: allProjects } = useProject()
-  const projects = allProjects.filter((p) => !p.archived_at)
-  const projectKey = allProjects.map((p) => p.id).join(',')
   const personFor = (e: string) => people.rows.find((p) => (p.email ?? '').toLowerCase() === e.toLowerCase())
 
   const load = useCallback(async () => {
@@ -50,10 +46,9 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
       setFirm(f)
       if (!f || !(await amIAdmin())) { setDenied(true); return }
       setRows(await listFirmPeople(f.id))
-      setOnProjects(await listProjectAccess(projectKey ? projectKey.split(',') : []))
       setDenied(false)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-  }, [projectKey])
+  }, [])
   // oxlint-disable-next-line react/set-state-in-effect -- loading from the server
   useEffect(() => { void load() }, [load])
 
@@ -74,15 +69,14 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
           })
         }
       }
-      const r = await invite(firm.id, target, picked)
-      const on = picked.length ? ` and put on ${picked.length} project${picked.length === 1 ? '' : 's'}` : ''
+      const r = await invite(firm.id, target, [])
       setLink({
         email: target, url: r.link,
         note: r.link
           ? (r.invited ? `This link creates ${who}’s account and lets them choose a password. The same sign-in works in CAzen.` : `${who} has an account but hasn’t signed in yet; this is a fresh link for them.`)
-          : `${who} already signs in (the same account as CAzen), so there is no link to send. They were added to the firm${on}.`,
+          : `${who} already signs in (the same account as CAzen), so there is no link to send. They were added to the firm.`,
       })
-      setEmail(''); setName(''); setPicked([])
+      setEmail(''); setName('')
       await load()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
   }
@@ -119,19 +113,6 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }
 
-  async function toggleProject(u: FirmPerson, projectId: string, on: boolean) {
-    setError(null)
-    // Show it straight away; the list is re-read if the database says no.
-    setOnProjects((m) => {
-      const next = new Map(m), set = new Set(next.get(u.user_id) ?? [])
-      if (on) set.add(projectId); else set.delete(projectId)
-      next.set(u.user_id, set)
-      return next
-    })
-    try { if (on) await addToProject(projectId, u.user_id); else await removeFromProject(projectId, u.user_id) }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); void load() }
-  }
-
   async function removeAccess(u: FirmPerson) {
     if (!firm) return
     if (!window.confirm(`Remove ${u.email} from ${firm.name}? They lose every project in archMGMT and in CAzen. Their tasks and Team entry stay.`)) return
@@ -149,7 +130,7 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
     return (
       <div className="card pad">
         <h2>Who Has Access</h2>
-        <p className="muted">Firm admins add people and choose who sees each project. You can add someone to a project you are on from that project’s Overview, under “Who can open this project”.</p>
+        <p className="muted">Firm admins add people to the firm. Who sees a project is set on that project’s Overview, under People; you can add someone to any project you are on.</p>
       </div>
     )
   }
@@ -159,8 +140,9 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
     <div className="card pad access">
       <h2>Who Has Access</h2>
       <p className="muted">
-        Sign-ins are shared with CAzen: one account opens both apps. Each person sees the projects they are on; firm admins see every
-        project. Adding someone new gives you a one-time link to send them yourself (Teams, email, text). The app doesn’t send anything.
+        Sign-ins are shared with CAzen: one account opens both apps. Adding someone new gives you a one-time link to send them yourself
+        (Teams, email, text); the app doesn’t send anything. Who sees a project is set on that project’s Overview, under People. Firm
+        admins see every project.
       </p>
 
       <form className="access-add" onSubmit={add}>
@@ -171,8 +153,6 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
           <option value="consultant">Add to Team as consultant</option>
           <option value="none">Sign-in only (not on Team)</option>
         </select>
-        <ProjectChecks label={picked.length ? `${picked.length} project${picked.length === 1 ? '' : 's'}` : 'Choose projects'} projects={projects} on={new Set(picked)}
-          onToggle={(id, on) => setPicked((ps) => (on ? [...ps, id] : ps.filter((x) => x !== id)))} />
         <button className="btn primary" disabled={busy || !email.trim()}>{busy ? 'Working…' : 'Add'}</button>
       </form>
 
@@ -191,11 +171,10 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
 
       <table className="table access-table">
         <thead>
-          <tr><th style={{ width: 170 }}>Name</th><th>Email</th><th style={{ width: 160 }}>On Team</th><th style={{ width: 130 }}>Projects</th><th style={{ width: 180 }}>Activity</th><th style={{ width: 160 }} /></tr>
+          <tr><th style={{ width: 190 }}>Name</th><th>Email</th><th style={{ width: 160 }}>On Team</th><th style={{ width: 200 }}>Activity</th><th style={{ width: 170 }} /></tr>
         </thead>
         <tbody>
           {(rows ?? []).map((u) => {
-            const theirs = onProjects.get(u.user_id) ?? new Set<string>()
             return (
               <tr key={u.user_id}>
                 <td><AccountName email={u.email} person={personFor(u.email)} onSave={(n) => saveName(u.email, n)} /></td>
@@ -207,12 +186,6 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
                     <option value="consultant">Consultant</option>
                     <option value="none">Not on Team</option>
                   </select>
-                </td>
-                <td>
-                  {admin(u)
-                    ? <span className="muted small" title="Firm admins see every project">All projects</span>
-                    : <ProjectChecks label={`${projects.filter((p) => theirs.has(p.id)).length} of ${projects.length}`} projects={projects} on={theirs}
-                        onToggle={(id, on) => void toggleProject(u, id, on)} />}
                 </td>
                 <td className="small">
                   {u.last_seen ? (() => {
@@ -238,97 +211,103 @@ export default function AccessManager({ myEmail }: { myEmail: string | undefined
               </tr>
             )
           })}
-          {rows === null && !error && <tr><td colSpan={6} className="empty small">Loading…</td></tr>}
+          {rows === null && !error && <tr><td colSpan={5} className="empty small">Loading…</td></tr>}
         </tbody>
       </table>
     </div>
   )
 }
 
-/** A button that opens a tick list of projects. */
-function ProjectChecks({ label, projects, on, onToggle }: {
-  label: string
-  projects: Project[]
-  on: Set<string>
-  onToggle: (projectId: string, on: boolean) => void
-}) {
-  return (
-    <Pop title="Which projects they can open" label={<span className="btn ghost small-btn">{label}</span>}>
-      {() => (
-        <div className="pm-people access-projects">
-          {projects.map((p) => (
-            <label key={p.id} className="inline-check pm-item">
-              <input type="checkbox" checked={on.has(p.id)} onChange={(e) => onToggle(p.id, e.target.checked)} />
-              <span>{[p.number, p.name].filter(Boolean).join(' · ')}</span>
-            </label>
-          ))}
-          {projects.length === 0 && <p className="muted small" style={{ padding: '4px 8px' }}>No projects yet.</p>}
-        </div>
-      )}
-    </Pop>
-  )
-}
-
 /**
- * On a project's Overview: who can open it, in archMGMT and in CAzen. Anyone on the project can add
- * someone by email; taking someone off is for firm admins.
+ * The People row on a project's Overview: who can open the project, in archMGMT and in CAzen.
+ * Anyone on the project can add someone; taking someone off is for firm admins. Firm admins pick
+ * from the firm's people; everyone else adds by email (the firm's list is for admins to see).
  */
-export function ProjectAccess({ project }: { project: Project }) {
+export function ProjectPeople({ project, people }: { project: Project; people: Person[] }) {
   const [rows, setRows] = useState<ProjectPerson[] | null>(null)
-  const [admin, setAdmin] = useState(false)
+  const [firm, setFirm] = useState<{ id: string; name: string } | null>(null)
+  const [firmPeople, setFirmPeople] = useState<FirmPerson[] | null>(null) // admins only
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ text: string; url: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const admin = firmPeople !== null
+
   const load = useCallback(async () => {
-    try { setRows(await listProjectPeople(project.id)); setAdmin(await amIAdmin()) }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    try {
+      setRows(await listProjectPeople(project.id))
+      const f = await myFirm()
+      setFirm(f)
+      setFirmPeople(f && (await amIAdmin()) ? await listFirmPeople(f.id) : null)
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }, [project.id])
   // oxlint-disable-next-line react/set-state-in-effect -- loading from the server
   useEffect(() => { void load() }, [load])
 
-  async function add(e: FormEvent) {
-    e.preventDefault()
-    const target = email.trim().toLowerCase()
-    if (!target) return
+  const nameOf = (u: { email: string; full_name: string | null }) =>
+    people.find((p) => (p.email ?? '').toLowerCase() === u.email.toLowerCase() && p.name !== p.email)?.name ?? u.full_name ?? u.email
+  const initials = (n: string) => (n.includes('@') ? n[0] : n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2)).toUpperCase()
+
+  async function add(target: string, close?: () => void) {
+    if (!target || !firm) return
     setBusy(true); setError(null); setNote(null)
     try {
-      const firm = await myFirm()
-      if (!firm) throw new Error('You are not in a firm yet.')
       const r = await invite(firm.id, target, [project.id])
-      setNote({ url: r.link, text: r.link ? `${target} is new: send them this one-time link to choose a password.` : `${target} can now open this project.` })
+      if (r.link) setNote({ url: r.link, text: `${target} has not signed in yet. This one-time link lets them choose a password; send it yourself.` })
       setEmail('')
+      close?.()
       await load()
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setBusy(false) }
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
 
   async function takeOff(u: ProjectPerson) {
-    if (!window.confirm(`Take ${u.email} off ${project.name}? They will no longer see it in archMGMT or CAzen.`)) return
+    if (!window.confirm(`Take ${nameOf(u)} off ${project.name}? They will no longer see it in archMGMT or CAzen.`)) return
+    setError(null)
     try { await removeFromProject(project.id, u.user_id); await load() }
     catch (e) { setError(e instanceof Error ? e.message : String(e)) }
   }
 
+  const on = new Set((rows ?? []).map((r) => r.user_id))
+  // Firm admins see every project already, so they are not offered.
+  const others = (firmPeople ?? []).filter((u) => !on.has(u.user_id) && u.role === 'member').sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
   return (
-    <Pop title="Who can open this project (in archMGMT and CAzen)" label={<span className="btn ghost small-btn">Who can open this{rows ? ` · ${rows.length}` : ''}</span>}>
-      {() => (
-        <div className="pm-people project-access">
-          <p className="muted small">People who see this project, here and in CAzen. Firm admins see every project.</p>
-          {(rows ?? []).map((u) => (
-            <div key={u.user_id} className="pa-row">
-              <span>{u.full_name || u.email}{u.full_name ? <span className="pm-hint">{u.email}</span> : null}</span>
-              {admin && <button className="icon-btn" title={`Take ${u.email} off this project`} onClick={() => void takeOff(u)}>×</button>}
-            </div>
-          ))}
-          {rows?.length === 0 && <p className="muted small">Nobody but the firm’s admins yet.</p>}
-          <form className="pa-add" onSubmit={add}>
-            <input className="field boxed" type="email" required placeholder="name@amr-architects.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <button className="btn primary small-btn" disabled={busy || !email.trim()}>{busy ? '…' : 'Add'}</button>
-          </form>
-          {note && <p className="small">{note.text}{note.url && <input className="field boxed" readOnly value={note.url} onFocus={(e) => e.target.select()} />}</p>}
-          {error && <p className="error small">{error}</p>}
+    <div className="project-team project-people">
+      {(rows ?? []).map((u) => (
+        <span key={u.user_id} className="team-chip" title={u.email}>
+          <span className="avatar sm">{initials(nameOf(u))}</span>{nameOf(u)}
+          {admin && <button className="icon-btn" title={`Take ${nameOf(u)} off this project`} onClick={() => void takeOff(u)}>×</button>}
+        </span>
+      ))}
+      <Pop title="Let someone open this project" label={<span className="btn ghost small-btn">+ Add person</span>}>
+        {(close) => (
+          <div className="pm-people project-access">
+            {others.length > 0 && <div className="pm-label">In the firm</div>}
+            {others.map((u) => (
+              <button key={u.user_id} className="pm-item pick" disabled={busy} onClick={() => void add(u.email, close)}>
+                <span className="avatar sm">{initials(nameOf(u))}</span>
+                <span>{nameOf(u)}{nameOf(u) !== u.email ? <span className="pm-hint">{u.email}</span> : null}</span>
+              </button>
+            ))}
+            <div className="pm-label">{admin ? 'Someone new' : 'By email'}</div>
+            <form className="pa-add" onSubmit={(e: FormEvent) => { e.preventDefault(); void add(email.trim().toLowerCase(), close) }}>
+              <input className="field boxed" type="email" required placeholder="name@amr-architects.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <button className="btn primary small-btn" disabled={busy || !email.trim()}>{busy ? '…' : 'Add'}</button>
+            </form>
+          </div>
+        )}
+      </Pop>
+      <span className="muted small">{rows === null ? '' : rows.length === 0 ? 'Only firm admins see this project so far.' : 'Can open this project here and in CAzen. Firm admins always can.'}</span>
+      {note && (
+        <div className="sl-box">
+          <p className="small">{note.text}</p>
+          <div className="sl-row">
+            <input className="field boxed" readOnly value={note.url ?? ''} onFocus={(e) => e.target.select()} />
+            <button className="btn" type="button" onClick={() => { void navigator.clipboard.writeText(note.url ?? ''); setNote(null) }}>Copy link</button>
+          </div>
         </div>
       )}
-    </Pop>
+      {error && <span className="error small">{error}</span>}
+    </div>
   )
 }
 

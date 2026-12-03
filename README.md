@@ -148,9 +148,10 @@ tried right away. **Reset sample data** in the sidebar restores the original set
   and only add to it; nothing CAzen uses is changed or removed.
 - Project columns with another name in the database: this app's `status` is `pm_status` and its `client` is
   `owner_name` (CAzen's column). `src/lib/data.ts` translates on the way in and out.
-- **Adding people:** Settings & data → *Who has access* (firm admins). Enter an email and tick their projects;
-  someone new gets a one-time sign-in link to send yourself, and nothing is emailed. Runs through CAzen's
-  `invite-user` edge function. Anyone on a project can add a person to it from the project's Overview.
+- **Adding people:** Settings & data → *Who has access* (firm admins) adds someone to the firm; someone new gets a
+  one-time sign-in link to send yourself, and nothing is emailed. Who sees a project is set on the project's
+  Overview, in the **People** row: anyone on the project can add a person; firm admins can take one off. Both run
+  through CAzen's `invite-user` edge function.
 - A project can't be deleted from archMGMT once it has construction records in CAzen; archive it instead.
   For someone outside AMR (e.g. a consultant), also add their email to `app_access` (Table Editor).
 - Supabase → Authentication → URL Configuration: Site URL `https://amrjacob.github.io/archMGMT/`

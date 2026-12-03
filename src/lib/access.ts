@@ -50,19 +50,6 @@ export async function listFirmPeople(firmId: string): Promise<FirmPerson[]> {
   return people.map((p) => ({ ...p, last_seen_at: by.get(p.user_id)?.last_seen_at ?? null, last_edit_at: by.get(p.user_id)?.last_edit_at ?? null }))
 }
 
-/** Which projects each person is on, as user id → project ids. */
-export async function listProjectAccess(projectIds: string[]): Promise<Map<string, Set<string>>> {
-  const out = new Map<string, Set<string>>()
-  if (!projectIds.length) return out
-  const { data, error } = await db().from('project_members').select('project_id, user_id').in('project_id', projectIds)
-  if (error) throw error
-  for (const r of (data ?? []) as { project_id: string; user_id: string }[]) {
-    if (!out.has(r.user_id)) out.set(r.user_id, new Set())
-    out.get(r.user_id)!.add(r.project_id)
-  }
-  return out
-}
-
 /** Someone on a project, as anyone on it sees them. */
 export interface ProjectPerson { user_id: string; email: string; full_name: string | null; role: string; last_seen: string | null }
 
@@ -70,12 +57,6 @@ export async function listProjectPeople(projectId: string): Promise<ProjectPerso
   const { data, error } = await db().rpc('project_people_on', { p_project: projectId })
   if (error) throw error
   return (data ?? []) as ProjectPerson[]
-}
-
-/** Put someone who already signs in on a project. Firm admins only. */
-export async function addToProject(projectId: string, userId: string): Promise<void> {
-  const { error } = await db().from('project_members').upsert({ project_id: projectId, user_id: userId, role: 'architect' }, { onConflict: 'project_id,user_id', ignoreDuplicates: true })
-  if (error) throw error
 }
 
 /** Firm admins only. */

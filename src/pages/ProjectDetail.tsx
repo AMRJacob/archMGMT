@@ -5,7 +5,7 @@ import PersonOptions from '../components/PersonOptions.tsx'
 import { MilestoneMark, TaskControls } from '../components/TaskChips.tsx'
 import PlanTree, { type PhaseAdd } from '../components/PlanTree.tsx'
 import ProjectTeam from '../components/ProjectTeam.tsx'
-import { ProjectAccess } from '../components/AccessManager.tsx'
+import { ProjectPeople } from '../components/AccessManager.tsx'
 import { BuildingTypeField } from '../components/ProjectDetailsDialog.tsx'
 import RowColumnsHeader from '../components/RowColumnsHeader.tsx'
 import { useRowLayout } from '../lib/rowColumns.ts'
@@ -306,8 +306,12 @@ export default function ProjectDetail() {
         </div>
         <div className="team-row"><span className="team-label">Team</span>
           <ProjectTeam project={project} people={people.rows} onChange={(team) => projects.patch(id, { team })} />
-          {session && <ProjectAccess project={project} />}
         </div>
+        {session && (
+          <div className="team-row"><span className="team-label">People</span>
+            <ProjectPeople project={project} people={people.rows} />
+          </div>
+        )}
         <label className="notes">Notes<TextField multiline value={project.notes} placeholder="Scope, contract notes…" onSave={(v) => projects.patch(id, { notes: v })} /></label>
       </header>
 
