@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useRows } from '../lib/data.ts'
-import { ProjectContext, sortProjects } from '../lib/projectContext.ts'
+import { isHidden, ProjectContext, sortProjects } from '../lib/projectContext.ts'
 import type { Project } from '../lib/types.ts'
 
 const KEY = 'archmgmt.currentProject'
@@ -26,8 +26,8 @@ export default function ProjectProvider({ children }: { children: ReactNode }) {
   // Remembered project if it still exists; otherwise the newest active one.
   const current =
     projects.find((p) => p.id === currentId) ??
-    projects.find((p) => p.status === 'active' && !p.archived_at) ??
-    projects.find((p) => !p.archived_at) ??
+    projects.find((p) => p.status === 'active' && !p.archived_at && !isHidden(p)) ??
+    projects.find((p) => !p.archived_at && !isHidden(p)) ??
     projects[0] ??
     null
 

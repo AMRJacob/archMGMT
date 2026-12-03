@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import NewProjectFlow from './NewProjectFlow.tsx'
-import { useProject } from '../lib/projectContext.ts'
+import { isHidden, useProject } from '../lib/projectContext.ts'
 import { PROJECT_STATUSES } from '../lib/types.ts'
 import { projectDot } from '../lib/colors.ts'
 
@@ -45,7 +45,7 @@ export default function ProjectSwitcher() {
       </button>
       {open && (
         <div className="ps-menu" role="listbox" aria-label="Projects">
-          {projects.filter((p) => !p.archived_at || p.id === current?.id).map((p) => (
+          {projects.filter((p) => (!p.archived_at && !isHidden(p)) || p.id === current?.id).map((p) => (
             <button key={p.id} role="option" aria-selected={p.id === current?.id} className={p.id === current?.id ? 'on' : ''} onClick={() => pick(p.id)}>
               <span className="ps-number">
                 {p.number ?? '—'}

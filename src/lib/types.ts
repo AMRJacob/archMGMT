@@ -45,6 +45,8 @@ export interface Project {
   archived_at?: string | null
   /** The people on this project (Overview → Team). Assigning tasks offers these first. */
   team?: string[] | null
+  /** Apps this project is hidden in until it is needed there ('archmgmt', 'cazen'). The same for everyone; not access. */
+  hidden_in?: string[] | null
   /** CAzen's own status for the same project (active / closed / archived). Read-only here. */
   ca_status?: string | null
   /** Revit models that belong to this project (each model's Project Information UniqueId), set by the Revit add-in. */

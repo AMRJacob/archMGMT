@@ -3,7 +3,7 @@ import { notify } from '../lib/live.ts'
 import { useTableText } from '../lib/prefs.ts'
 import { useNavigate } from 'react-router-dom'
 import { useRows } from '../lib/data.ts'
-import { useProject } from '../lib/projectContext.ts'
+import { hiddenChange, isHidden, useProject } from '../lib/projectContext.ts'
 import { projectDot } from '../lib/colors.ts'
 import { buildTree, isWorkLeaf } from '../lib/tree.ts'
 import NewProjectFlow from '../components/NewProjectFlow.tsx'
@@ -91,6 +91,8 @@ export default function Projects() {
   const [cols, setColsState] = useState<ColKey[]>(savedCols)
   const [sort, setSort] = useState<{ key: ColKey | 'name'; dir: 1 | -1 }>({ key: 'number', dir: -1 })
   const [creating, setCreating] = useState(false)
+  // Projects hidden until they are needed: out of the list unless asked for with the button under it.
+  const [showHidden, setShowHidden] = useState(false)
   // Right-click on a project row, and the project whose details are open.
   const [menu, setMenu] = useState<{ x: number; y: number; project: Project } | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -163,6 +165,7 @@ export default function Projects() {
   const filtered = all.filter((r) => {
     const p = r.project
     if (status === 'archived' ? !p.archived_at : p.archived_at) return false
+    if (isHidden(p) && !showHidden) return false
     if (status !== 'all' && status !== 'archived' && p.status !== status) return false
     if (q && ![p.name, p.number, p.client, p.building_type, r.pm].some((v) => (v ?? '').toLowerCase().includes(q))) return false
     if (types.length && !types.includes(p.building_type ?? '')) return false
@@ -256,12 +259,16 @@ export default function Projects() {
     { label: 'Open', run: () => open(p) },
     { label: 'Edit details…', run: () => setEditingId(p.id) },
     'sep',
+    isHidden(p)
+      ? { label: 'Show in the list again', run: () => void projects.patch(p.id, hiddenChange(p, false)) }
+      : { label: 'Hide until needed', run: () => void projects.patch(p.id, hiddenChange(p, true)) },
     p.archived_at
       ? { label: 'Restore from archive', run: () => setArchived(p, false) }
       : { label: 'Archive', run: () => setArchived(p, true) },
     { label: 'Delete permanently…', danger: true, run: () => void deleteProject(p) },
   ]
   const editing = projects.projects.find((p) => p.id === editingId) ?? null
+  const hiddenCount = projects.projects.filter(isHidden).length
 
   const error = projects.error ?? phases.error ?? tasks.error ?? people.error
   const multi = (label: string, choices: string[], picked: string[], set: (v: string[]) => void, empty: string) => (
@@ -287,15 +294,16 @@ export default function Projects() {
       <header className="page-head">
         <div>
           <h1>All Projects</h1>
-          <p className="muted">Every project at a glance. Filter, sort by any column, and pick the columns you want. Right-click a project to edit its details, archive or delete it.</p>
+          <p className="muted">Every project at a glance. Filter, sort by any column, and pick the columns you want. Right-click a project to edit its details, hide it until it is needed, archive or delete it.</p>
         </div>
         <button className="btn primary" onClick={() => setCreating(true)}>+ New project</button>
       </header>
 
       <div className="tabs">
         {[{ value: 'all', label: 'All' }, ...PROJECT_STATUSES, { value: 'archived', label: 'Archived' }].map((s) => {
-          const live = projects.projects.filter((p) => !p.archived_at)
-          const n = s.value === 'all' ? live.length : s.value === 'archived' ? projects.projects.length - live.length : live.filter((p) => p.status === s.value).length
+          const seen = projects.projects.filter((p) => showHidden || !isHidden(p))
+          const live = seen.filter((p) => !p.archived_at)
+          const n = s.value === 'all' ? live.length : s.value === 'archived' ? seen.length - live.length : live.filter((p) => p.status === s.value).length
           if (s.value === 'archived' && n === 0) return null
           return (
             <button key={s.value} className={`${status === s.value ? 'tab active' : 'tab'}${s.value === 'archived' ? ' tab-archived' : ''}`}
@@ -324,7 +332,7 @@ export default function Projects() {
         </Pop>
         {filtersOn && <button className="linkbtn" onClick={clear}>Clear filters</button>}
         <span className="grow" />
-        <span className="muted small">{rows.length} of {projects.projects.filter((p) => !p.archived_at).length}</span>
+        <span className="muted small">{rows.length} of {projects.projects.filter((p) => !p.archived_at && (showHidden || !isHidden(p))).length}</span>
         <Pop className="filter-pop" align="right" title="Choose columns" label={<span className="filter-chip">Columns ▾</span>}>
           {() => (
             <>
@@ -362,11 +370,11 @@ export default function Projects() {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.project.id} className={r.project.id === projects.current?.id ? 'current' : ''}
+              <tr key={r.project.id} className={`${r.project.id === projects.current?.id ? 'current' : ''}${isHidden(r.project) ? ' hidden-project' : ''}`}
                 onClick={() => open(r.project)}
                 onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, project: r.project }) }}>
                 <td title={tableText === 'crop' ? [r.project.name, r.project.client].filter(Boolean).join(' · ') : undefined}>
-                  <div className="strong"><span className="pdot" style={{ background: projectDot(r.project) }} />{r.project.name}</div>
+                  <div className="strong"><span className="pdot" style={{ background: projectDot(r.project) }} />{r.project.name}{isHidden(r.project) && <span className="chip hidden-chip">Hidden</span>}</div>
                   {!cols.includes('owner') && r.project.client && <div className="muted small">{r.project.client}</div>}
                 </td>
                 {shownCols.map((c) => {
@@ -389,6 +397,14 @@ export default function Projects() {
           )}
         </table>
       </div>
+      {hiddenCount > 0 && (
+        <p className="hidden-projects">
+          <button className="btn ghost" onClick={() => setShowHidden(!showHidden)}>
+            {showHidden ? 'Put hidden projects away' : `Show ${hiddenCount} hidden project${hiddenCount === 1 ? '' : 's'}`}
+          </button>
+          <span className="muted small">Hidden projects are left out of this list, the project switcher, My To Do and workload. Nothing is removed.</span>
+        </p>
+      )}
       {creating && <NewProjectFlow onClose={() => setCreating(false)} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.project)} onClose={() => setMenu(null)} />}
       {editing && <ProjectDetailsDialog project={editing} people={people.rows} onPatch={(c) => void projects.patch(editing.id, c)} onClose={() => setEditingId(null)} />}

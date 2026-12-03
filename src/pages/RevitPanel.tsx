@@ -6,7 +6,7 @@ import { TextField } from '../components/fields.tsx'
 import { assigneesOf, assignPatch, initialsOf } from '../lib/assignees.ts'
 import { insertMany, usingSampleData } from '../lib/data.ts'
 import { today } from '../lib/dates.ts'
-import { useProject } from '../lib/projectContext.ts'
+import { isHidden, useProject } from '../lib/projectContext.ts'
 import { ask, inRevit, revitMock, sameNumber, useRevit, type CreateResult, type TitleBlock, type RevitActive, type RevitModel, type RevitSheet, type RevitView, type UpdateStatus } from '../lib/revitHost.ts'
 import { carryRows, clashesWith, dupText, phaseOrder, phaseShort, sheetDuplicates, sheetLabel } from '../lib/sheetLinks.ts'
 import { guessSheetType, SHEET_TYPES, sheetRows, sheetTypeById } from '../lib/sheetTypes.ts'
@@ -100,7 +100,7 @@ export default function RevitPanel() {
   const revit = useRevit()
   const { model, info } = revit
 
-  const live = projects.filter((p) => !p.archived_at)
+  const live = projects.filter((p) => !p.archived_at && !isHidden(p))
   const project = model?.open ? live.find((p) => (p.revit_models ?? []).includes(model.modelId)) ?? null : null
   const plan = useProjectPlan(project?.id ?? '')
   const tree = useMemo(() => buildTree(plan.tasks.rows), [plan.tasks.rows])

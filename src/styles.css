@@ -2031,3 +2031,8 @@ html:has(.rv-overlay), html:has(.rv-overlay) body { background: var(--panel); ov
 .pa-add { display: flex; gap: 6px; margin-top: 8px; }
 .pa-add .field.boxed { flex: 1; width: auto; }
 .project-people .sl-box { margin-top: 6px; }
+
+/* Projects hidden until they are needed (All Projects) */
+.hidden-projects { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 0; }
+tr.hidden-project td { opacity: 0.6; }
+.hidden-chip { margin-left: 8px; font-size: 11px; font-weight: 500; }

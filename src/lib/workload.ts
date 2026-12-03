@@ -59,11 +59,11 @@ export function capacityForWeek(p: Person, week: string, timeOff: TimeOff[]): nu
   return FULL_LOAD * availability * ((5 - daysOff(p, week, timeOff)) / 5)
 }
 
-/** Tasks that count toward workload: open tasks on projects that aren't complete or on hold. */
+/** Tasks that count toward workload: open tasks on projects that aren't complete, on hold, archived or hidden. */
 export function countsTowardWorkload(t: Task, projects: Map<string, Project>): boolean {
   if (t.status === 'done') return false
   const p = projects.get(t.project_id)
-  return !!p && !p.archived_at && p.status !== 'complete' && p.status !== 'on_hold'
+  return !!p && !p.archived_at && !(p.hidden_in ?? []).includes('archmgmt') && p.status !== 'complete' && p.status !== 'on_hold'
 }
 
 export type LoadLevel = 'none' | 'light' | 'steady' | 'busy' | 'over'

@@ -7,7 +7,7 @@ import { isAssigned } from '../lib/assignees.ts'
 import { phaseColors, projectDot } from '../lib/colors.ts'
 import { useRows } from '../lib/data.ts'
 import { addDays, formatDate, today } from '../lib/dates.ts'
-import { useProject } from '../lib/projectContext.ts'
+import { isHidden, useProject } from '../lib/projectContext.ts'
 import { buildTree, headOf, isWorkLeaf, rolledDates, WORK_GROUPS, workGroupOf, type WorkGroup } from '../lib/tree.ts'
 import type { Person, Phase, Task } from '../lib/types.ts'
 import { mondayOf } from '../lib/workload.ts'
@@ -54,7 +54,7 @@ export default function MyTodo() {
   const t0 = today()
   const weekEnd = addDays(mondayOf(t0), 6), twoEnd = addDays(t0, 14)
 
-  const live = projects.filter((p) => !p.archived_at)
+  const live = projects.filter((p) => !p.archived_at && !isHidden(p))
   const liveIds = new Set(live.map((p) => p.id))
   const tree = buildTree(tasks.rows)
   /** The task or sheet a subtask sits under. */

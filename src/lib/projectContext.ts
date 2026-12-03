@@ -22,6 +22,14 @@ export function useProject(): ProjectState {
   return ctx
 }
 
+/** Hidden in archMGMT until it is needed: out of the lists and workload, not out of reach. */
+export const isHidden = (p: Project) => (p.hidden_in ?? []).includes('archmgmt')
+/** The change that hides a project here or brings it back; CAzen's own mark is left as it is. */
+export const hiddenChange = (p: Project, on: boolean): Partial<Project> => {
+  const was = p.hidden_in ?? []
+  return { hidden_in: on ? [...new Set([...was, 'archmgmt'])] : was.filter((a) => a !== 'archmgmt') }
+}
+
 /** Newest project numbers first, as in CAzen. */
 export function sortProjects(ps: Project[]): Project[] {
   return [...ps].sort((a, b) => (b.number ?? '').localeCompare(a.number ?? '') || a.name.localeCompare(b.name))
