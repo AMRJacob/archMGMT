@@ -12,15 +12,19 @@ import './styles.css'
 import { applyTheme } from './lib/theme.ts'
 import { applyPrefs } from './lib/prefs.ts'
 import { installLongPress } from './lib/phone.ts'
+import { watchForNewerBuild } from './lib/version.ts'
+import { NewerBuildBar } from './components/BuildNote.tsx'
 
 applyTheme() // before the first paint, so the saved look doesn't flash
 applyPrefs()
 installLongPress() // touch: press and hold = right-click
+watchForNewerBuild() // a bar says when a newer release is live
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>
       <App />
+      <NewerBuildBar />
     </HashRouter>
   </StrictMode>,
 )

@@ -2036,3 +2036,10 @@ html:has(.rv-overlay), html:has(.rv-overlay) body { background: var(--panel); ov
 .hidden-projects { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 0; }
 tr.hidden-project td { opacity: 0.6; }
 .hidden-chip { margin-left: 8px; font-size: 11px; font-weight: 500; }
+
+/* Which build this is, and the bar that says a newer one is live (as in CAzen) */
+.build-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; margin-top: 28px; opacity: .8; }
+.newer-build { position: fixed; z-index: 600; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(580px, calc(100vw - 20px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 12px; background: var(--panel); color: var(--ink);
+  border: 1px solid var(--accent); box-shadow: 0 8px 26px rgba(0,0,0,.18); font-size: 14px; }
+.newer-build span { flex: 1 1 220px; }

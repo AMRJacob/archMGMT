@@ -1,4 +1,5 @@
 import ThemePicker from '../components/ThemePicker.tsx'
+import { BuildLine } from '../components/BuildNote.tsx'
 import BrandPalettes from '../components/BrandPalettes.tsx'
 import TitleBlockSettings from '../components/TitleBlockSettings.tsx'
 import StorageUsage from '../components/StorageUsage.tsx'
@@ -159,6 +160,7 @@ export default function Settings() {
           </>}
         </div>
       </div>
+      <BuildLine />
     </section>
   )
 }
