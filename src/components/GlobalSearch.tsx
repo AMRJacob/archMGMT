@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { list } from '../lib/data.ts'
 import { useProject } from '../lib/projectContext.ts'
-import type { MeetingNote, Person, Phase, Task } from '../lib/types.ts'
+import type { Person, Phase, Task } from '../lib/types.ts'
+import { listMeetingPages, pageWords, type MeetingPage } from '../lib/cazen.ts'
+import { supabase } from '../lib/supabase.ts'
 
 interface Hit { key: string; group: string; title: string; sub: string; go: () => void }
 
@@ -32,12 +34,12 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
   const { projects, select } = useProject()
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
-  const [data, setData] = useState<{ tasks: Task[]; phases: Phase[]; notes: MeetingNote[]; people: Person[] } | null>(null)
+  const [data, setData] = useState<{ tasks: Task[]; phases: Phase[]; notes: MeetingPage[]; people: Person[] } | null>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
   useEffect(() => {
     let live = true
-    void Promise.all([list<Task>('tasks'), list<Phase>('phases'), list<MeetingNote>('meeting_notes'), list<Person>('people')])
+    void Promise.all([list<Task>('tasks'), list<Phase>('phases'), (supabase ? listMeetingPages().catch(() => []) : Promise.resolve([] as MeetingPage[])), list<Person>('people')])
       .then(([tasks, phases, notes, people]) => { if (live) setData({ tasks, phases, notes, people }) })
       .catch(() => { if (live) setData({ tasks: [], phases: [], notes: [], people: [] }) })
     return () => { live = false }
@@ -64,8 +66,8 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
       }
       for (const n of data.notes) {
         if (!projects.some((p) => p.id === n.project_id)) continue
-        if (has(n.title, n.body, n.decisions, n.attendees, n.location, ...(n.actions ?? []).map((a) => a.text)))
-          out.push({ key: `n${n.id}`, group: 'Meeting notes', title: n.title || 'Meeting', sub: [pname(n.project_id), n.meeting_date].filter(Boolean).join(' · '),
+        if (has(n.title, n.notes, n.names, n.location, ...pageWords(n.widgets)))
+          out.push({ key: `n${n.id}`, group: 'Meeting notes', title: n.title || 'Meeting', sub: [pname(n.project_id), n.visited_on].filter(Boolean).join(' · '),
             go: done(() => { select(n.project_id); navigate(`/notes?open=${n.id}`) }) })
       }
       for (const p of data.people) {

@@ -2043,3 +2043,11 @@ tr.hidden-project td { opacity: 0.6; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-radius: 12px; background: var(--panel); color: var(--ink);
   border: 1px solid var(--accent); box-shadow: 0 8px 26px rgba(0,0,0,.18); font-size: 14px; }
 .newer-build span { flex: 1 1 220px; }
+
+/* Meeting notes: CAzen's book in a frame (src/lib/cazen.ts) */
+.notebook-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--panel); }
+.notebook-page { position: fixed; top: 0; bottom: 0; left: 220px; right: 0; z-index: 1; }
+.shell.phone .notebook-page { left: 0; top: var(--mtop-h, 52px); bottom: var(--mtabs-h, 64px); }
+.notebook-overlay { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; background: var(--panel); }
+.notebook-overlay-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.notebook-overlay .notebook-frame { flex: 1; min-height: 0; }

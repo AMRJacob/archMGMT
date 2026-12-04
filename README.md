@@ -74,7 +74,13 @@ carrying about three medium tasks at once.
 - **Board** (sidebar): by status, phase, week or **person** (post-its; Unassigned on the left to hand out; team
   members keep their column even with nothing assigned). The
   project **team** (Overview → Team, or above the person board) is what the assign list offers first.
-- **Meeting notes**: *+ Topic* and *+ Item discussed* build a topic / bullet outline that prints as headings and lists.
+- **Meeting notes** are CAzen's meeting-notes book, shown in a frame (`src/lib/cazen.ts`, `src/components/NotebookFrame.tsx`):
+  one tool and one set of pages for both apps, so a change to the book in CAzen is a change here. A page is a row of
+  `site_visits` (kind `meeting`); `task_id` is the milestone or task it is for. Inside archMGMT the book also offers that
+  link, the project's Team as attendees, and *Make task* on a checklist item (CAzen: `src/lib/embed.ts`,
+  `src/components/ArchMgmt.tsx`). Right-click a milestone on the Overview or Schedule to start or open its notes. It works
+  because both apps are served from the same address and share a sign-in; set `VITE_CAZEN_URL` to point somewhere else.
+  The old `meeting_notes` table is kept as it was and is no longer read.
 - **Settings & Data**, in sections down the left: *General* (theme), *Branding & Printing* (brand
   palettes, typed in or pulled from a client's website; meeting-notes title block), *Wishlist & Errors* (requests
   and error reports with a green-to-red priority, newest first; admins set status and reply), *Access* (your account, who can sign in), and *Data* (storage, backup / restore,

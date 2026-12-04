@@ -54,7 +54,7 @@ export default function Schedule() {
   const theme = useTheme()
   const plan = useProjectPlan(project?.id ?? '')
   const { phases, tasks, people } = plan
-  const nh = useNotes(project?.id ?? '', tasks.rows, phases.rows, people.rows, () => void tasks.reload())
+  const nh = useNotes(project?.id ?? '', people.rows)
   const phone = usePhone()
   const [deskView, setDeskView] = useSaved<View>('archmgmt.scheduleView', 'timeline')
   // Phones open on the list (a timeline is hard to read that narrow); their choice is kept separately.

@@ -38,7 +38,7 @@ export default function ProjectDetail() {
   const id = project?.id ?? ''
   const { phases, tasks, people, patchTask, patchMany } = useProjectPlan(id)
   const rowLayout = useRowLayout()
-  const nh = useNotes(id, tasks.rows, phases.rows, people.rows, () => void tasks.reload())
+  const nh = useNotes(id, people.rows)
   // "Only mine": the signed-in person's tasks (matched to the Team list by email), with what they sit under and
   // what's under them. Remembered in this browser.
   const { session } = useAuth()
