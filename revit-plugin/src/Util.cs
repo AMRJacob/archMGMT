@@ -59,6 +59,11 @@ namespace ArchMgmt
         /// <summary>Install new add-in versions in the background (they load the next time Revit starts).</summary>
         public bool AutoUpdate { get; set; } = true;
         public string LastUpdateCheck { get; set; }
+        /// <summary>
+        /// The pane was hidden once for installs from before it started off by default (0.4.0); after that, Revit's own
+        /// memory of whether it's shown applies.
+        /// </summary>
+        public bool PaneDefaultOffApplied { get; set; }
         /// <summary>The floating checklist on the sheet was on when Revit last closed.</summary>
         public bool Overlay { get; set; }
 

@@ -76,6 +76,7 @@ namespace ArchMgmt
             catch (Exception ex) { Debug.WriteLine(ex); }
 
             Updater.StartBackground();
+            app.ControlledApplication.ApplicationInitialized += HidePaneOnce;
             app.ViewActivated += OnViewActivated;
             app.Idling += OnIdling;
             app.ControlledApplication.DocumentChanged += OnDocumentChanged;
@@ -145,6 +146,20 @@ namespace ArchMgmt
         // ---------- Revit events ----------
 
         private bool _followNow;
+
+        /// <summary>
+        /// The pane starts hidden (VisibleByDefault = false), but Revit remembers it as shown for anyone who had an
+        /// earlier version, so hide it once for them. After that it's shown only when someone turns it on.
+        /// </summary>
+        private void HidePaneOnce(object sender, Autodesk.Revit.DB.Events.ApplicationInitializedEventArgs e)
+        {
+            _app.ControlledApplication.ApplicationInitialized -= HidePaneOnce;
+            var s = Settings.Load();
+            if (s.PaneDefaultOffApplied) return;
+            try { var p = _app.GetDockablePane(PaneId); if (p.IsShown()) p.Hide(); } catch { /* pane not ready: leave it */ }
+            s.PaneDefaultOffApplied = true;
+            s.Save();
+        }
 
         private void OnViewActivated(object sender, ViewActivatedEventArgs e)
         {

@@ -47,7 +47,7 @@ namespace ArchMgmt
         {
             data.FrameworkElement = this;
             data.InitialState = new DockablePaneState { DockPosition = DockPosition.Right };
-            data.VisibleByDefault = true;
+            data.VisibleByDefault = false; // off until someone turns it on (Sheet Tasks button); Revit then remembers it
         }
 
         public void Shutdown()

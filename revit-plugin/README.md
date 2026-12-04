@@ -2,7 +2,7 @@
 
 Adds **AMR › archMGMT** to Revit 2026 (the same AMR tab as Contours to Revit):
 
-- **Sheet Tasks** shows or hides the archMGMT pane, docked at the right. It follows whatever is open: on a sheet it
+- **Sheet Tasks** shows or hides the archMGMT pane, docked at the right. The pane starts hidden; once someone turns it on, Revit remembers it. It follows whatever is open: on a sheet it
   shows every task and subtask on that sheet, from any phase (grouped by phase when there's more than one); on a view
   it shows the view's task and the sheet it's placed on. Filters: *Only mine*, *Open only*, and one phase or all.
   Tick things off, see which are yours (accent bar), add tasks and subtasks, assign people and set dates. Everything is live with the archMGMT site and with everyone else's Revit.
