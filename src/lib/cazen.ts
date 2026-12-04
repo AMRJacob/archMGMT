@@ -19,6 +19,9 @@ const CAZEN_URL: string = (import.meta.env.VITE_CAZEN_URL as string | undefined)
 /** The address of a project's meeting-notes book, opened at a page when one is named. */
 export function notebookUrl(projectId: string, pageId?: string | null): string {
   const q = new URLSearchParams({ embed: 'archmgmt', project: projectId })
+  // The book's corner mark is archMGMT's "AM" there; its M takes this theme's accent.
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+  if (/^#[0-9a-f]{6}$/i.test(accent)) q.set('accent', accent)
   return `${CAZEN_URL}?${q.toString()}#/field-notes/meetings${pageId ? `?page=${pageId}` : ''}`
 }
 
