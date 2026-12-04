@@ -16,12 +16,38 @@ import { supabase } from './supabase.ts'
 const CAZEN_URL: string = (import.meta.env.VITE_CAZEN_URL as string | undefined)?.trim()
   || new URL('../CAzen/', window.location.href.split('#')[0]).href
 
+const hex = (c: string): string | null => {
+  if (/^#[0-9a-f]{6}$/i.test(c)) return c
+  const m = c.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+  return m ? '#' + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('') : null
+}
+
+/**
+ * How the sidebar logo looks in the theme showing: the colour of the A of ARCH, the colour and
+ * typeface of the M of MGMT, and the sidebar behind them. Read from a logo set off-screen, so it
+ * is whatever the stylesheet says, in any theme and on a phone where the sidebar is not drawn.
+ */
+function logoLook(): Record<string, string | null> {
+  const brand = document.createElement('div')
+  brand.className = 'brand'
+  brand.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;background:var(--sidebar)'
+  brand.innerHTML = '<span class="arch">A</span><span class="mgmt">M</span>'
+  document.body.appendChild(brand)
+  const a = getComputedStyle(brand.children[0]), m = getComputedStyle(brand.children[1])
+  const face = m.fontFamily.split(',')[0].replace(/["']/g, '').trim()
+  const look = {
+    accent: hex(m.color), a: hex(a.color), bg: hex(getComputedStyle(brand).backgroundColor),
+    mf: /^[\w -]{1,40}$/.test(face) ? face : null,
+  }
+  brand.remove()
+  return look
+}
+
 /** The address of a project's meeting-notes book, opened at a page when one is named. */
 export function notebookUrl(projectId: string, pageId?: string | null): string {
   const q = new URLSearchParams({ embed: 'archmgmt', project: projectId })
-  // The book's corner mark is archMGMT's "AM" there; its M takes this theme's accent.
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
-  if (/^#[0-9a-f]{6}$/i.test(accent)) q.set('accent', accent)
+  // The book's corner mark is archMGMT's "AM" there, drawn as the logo is in the theme showing.
+  for (const [k, v] of Object.entries(logoLook())) if (v) q.set(k, v)
   return `${CAZEN_URL}?${q.toString()}#/field-notes/meetings${pageId ? `?page=${pageId}` : ''}`
 }
 
