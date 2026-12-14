@@ -610,7 +610,9 @@ export default function PlanTree({
       )}
       <ul className={`tlist${hint?.id === `end-${phase.id}` ? ' drop-end' : ''}`}
         onContextMenu={(e) => {
-          if ((e.target as HTMLElement).closest('li, input, textarea')) return
+          // Rows and group headings have their own menus; anywhere else in the list (an empty phase's
+          // line, the gaps between groups) gets the add menu.
+          if ((e.target as HTMLElement).closest('li[data-row], .tgroup-head, input, textarea')) return
           e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, target: null })
         }}
         onDragOver={(e) => { if (dragging) { e.preventDefault(); setHint({ id: `end-${phase.id}`, place: 'after' }) } }}

@@ -412,7 +412,11 @@ export default function ProjectDetail() {
                   onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setPhaseMenu({ x: r.right - 220, y: r.bottom + 4, phase: p }) }}>⋯</span>
               </div>
               {isOpen && (
-                <div className="phase-body">
+                <div className="phase-body" onContextMenu={(e) => {
+                  // Right-clicking the phase's empty space (around "Set up", or below the list) gives the phase's add menu.
+                  if (e.defaultPrevented || (e.target as HTMLElement).closest('input, textarea')) return
+                  e.preventDefault(); setPhaseMenu({ x: e.clientX, y: e.clientY, phase: p })
+                }}>
                   {tasksFor(p.id).length === 0 && (
                     <div className="phase-empty">
                       <button className="btn primary" onClick={() => setSetupLocal(p.id)}>Set up {p.name}</button>
