@@ -7,6 +7,7 @@ import type { ShownPhase } from '../lib/subphases.ts'
 import { STUDIO_CHART, type ChartColors } from '../lib/theme.ts'
 import { whoLabel } from '../lib/assignees.ts'
 import { MILESTONE_TYPES, milestoneColor, milestoneType } from '../lib/milestones.ts'
+import { wrapRuns, type Run } from '../lib/richText.ts'
 
 /**
  * The project schedule as one self-contained SVG: header, timeline, phases, tasks, milestones.
@@ -88,12 +89,12 @@ function clip(s: string, max: number) {
 
 /** How wide a piece of text draws, in px (measured on a canvas in the chart's font; estimated without one). */
 let measurer: CanvasRenderingContext2D | null | undefined
-function textWidth(text: string, size: number, font: string, italic = false): number {
+function textWidth(text: string, size: number, font: string, italic = false, bold = false): number {
   if (measurer === undefined) {
     try { measurer = document.createElement('canvas').getContext('2d') } catch { measurer = null }
   }
-  if (!measurer) return text.length * size * 0.52
-  measurer.font = `${italic ? 'italic ' : ''}${size}px ${font}`
+  if (!measurer) return text.length * size * (bold ? 0.56 : 0.52)
+  measurer.font = `${italic ? 'italic ' : ''}${bold ? '600 ' : ''}${size}px ${font}`
   return measurer.measureText(text).width
 }
 
@@ -496,13 +497,12 @@ export default function ScheduleChart({
     const fits = (x: string) => textWidth(x, 12.5, C.font) <= room
     return wrapping ? wrapWords(nameOf(r.task), fits, 6) : [clipTo(nameOf(r.task), fits)]
   })
-  // Notes under the name, in smaller type across the same room, three lines at most.
-  const noteLines = rows.map((r) => {
+  // Notes under the name, in smaller type across the same room, three lines at most (**bold** and __underline__ kept).
+  const noteW = (q: Run) => textWidth(q.t, 11, C.font, true, q.b)
+  const noteLines = rows.map((r): Run[][] => {
     if (!notes || r.kind !== 'task' || !r.task.notes?.trim()) return []
     const room = roomFor(r.task)
-    const fits = (x: string) => textWidth(x, 11, C.font, true) <= room
-    const all = r.task.notes.trim().split(/\n+/).flatMap((para) => wrapWords(para, fits, 3))
-    return all.length > 3 ? [...all.slice(0, 2), clipTo(all.slice(2).join(' '), fits)] : all
+    return wrapRuns(r.task.notes.trim(), noteW, room, 3)
   })
   /** The name block's height: the bar and dates line up with it, the notes sit below. */
   const nameH = rows.map((r, i) => r.kind === 'task' ? ROW_TASK + (names[i].length - 1) * LINE_H : 0)
@@ -797,7 +797,13 @@ export default function ScheduleChart({
             <text x={x0 - 14} y={cy + 4 - ((lines.length - 1) * LINE_H) / 2} fontSize={11} fill={C.muted} textAnchor="end">{right}</text>
             {noteLines[i].length > 0 && (
               <text x={tx} y={ry + nameH[i] + 7} fontSize={11} fontStyle="italic" fill={C.muted} pointerEvents="none">
-                {noteLines[i].map((l, k) => <tspan key={k} x={tx} dy={k ? NOTE_H : 0}>{l}</tspan>)}
+                {noteLines[i].map((l, k) => (
+                  <tspan key={k} x={tx} dy={k ? NOTE_H : 0}>
+                    {l.map((q, j) => (q.b || q.u
+                      ? <tspan key={j} fontWeight={q.b ? 600 : undefined} textDecoration={q.u ? 'underline' : undefined}>{q.t}</tspan>
+                      : q.t))}
+                  </tspan>
+                ))}
               </text>
             )}
           </g>

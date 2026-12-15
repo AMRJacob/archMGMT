@@ -1,3 +1,4 @@
+import { plainText } from '../lib/richText.ts'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/authContext.ts'
@@ -151,7 +152,7 @@ export default function MyTodo() {
               {t.is_milestone && <MilestoneMark task={t} />}
               {(t.kind === 'sheet' || t.kind === 'section') && t.sheet_number && <span className="mono todo-no">{t.sheet_number}</span>}
               {t.title || 'Untitled'}
-              {t.notes && <span className="has-desc" title={t.notes}>≡</span>}
+              {t.notes && <span className="has-desc" title={plainText(t.notes)}>≡</span>}
             </button>
             <div className="todo-meta muted small">
               {group === 'due' && pr && <span><i className="pdot" style={{ background: projectDot(pr) }} />{pr.name}</span>}

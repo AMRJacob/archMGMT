@@ -1,11 +1,14 @@
 import { parseAmount } from '../lib/amount.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { toggleMark, type Mark } from '../lib/richText.ts'
 
 /** Inline fields: look like plain text until focused, save when you leave the field. */
 
 export function TextField({
-  value, onSave, placeholder, className = '', multiline = false, autoFocus = false, onEscape, onEnter,
+  value, onSave, placeholder, className = '', multiline = false, autoFocus = false, onEscape, onEnter, formatting = false,
 }: {
+  /** Multiline: B and U buttons (and Ctrl+B / Ctrl+U) that wrap the selection in **bold** or __underline__ marks. */
+  formatting?: boolean
   /** Enter in the field: save, then do this (e.g. start the next row, like Asana). Gets what was typed. */
   onEnter?: (v: string) => void
   value: string | null
@@ -29,10 +32,35 @@ export function TextField({
     const next = draft.trim() === '' ? null : draft.trim()
     if (next !== (value ?? null)) onSave(next)
   }
+  /** Bold or underline the selection, keeping it selected (the text saves when the field is left, as usual). */
+  const mark = (m: Mark) => {
+    const el = area.current
+    if (!el) return
+    const next = toggleMark(el.value, el.selectionStart, el.selectionEnd, m)
+    setDraft(next.value)
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(next.start, next.end) })
+  }
   if (multiline) {
-    return (
+    const box = (
       <textarea ref={area} className={`field ${className}`} value={draft} placeholder={placeholder} rows={2}
-        onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
+        onChange={(e) => setDraft(e.target.value)} onBlur={commit}
+        onKeyDown={formatting ? (e) => {
+          if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+          const k = e.key.toLowerCase()
+          if (k === 'b' || k === 'u') { e.preventDefault(); mark(k as Mark) }
+        } : undefined} />
+    )
+    if (!formatting) return box
+    return (
+      <div className="fmt-field">
+        {/* mousedown is stopped so the text box keeps its selection (and doesn't save and close). */}
+        <div className="fmt-bar" onMouseDown={(e) => e.preventDefault()}>
+          <button type="button" className="fmt-btn" title="Bold (Ctrl+B): wraps the selection in **…**" onClick={() => mark('b')}><b>B</b></button>
+          <button type="button" className="fmt-btn" title="Underline (Ctrl+U): wraps the selection in __…__" onClick={() => mark('u')}><u>U</u></button>
+          <span className="fmt-hint">Shown bold or underlined on the timeline</span>
+        </div>
+        {box}
+      </div>
     )
   }
   return (
