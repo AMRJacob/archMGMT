@@ -130,7 +130,10 @@ function MarginGuides({ margins, page, onChange }: { margins: Margins; page: { w
  * Export: choose what to export (whole schedule, what's on screen, or the whole schedule over several pages at the
  * screen's zoom), paper, how tall schedules fit, and background; see the pages; then save a PDF or PNG.
  */
-export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, saving, customControls, namesW, onNamesW, wrapped, border, onBorder }: {
+export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, saving, customControls, namesW, onNamesW, wrapped, border, onBorder, todayLine, onTodayLine }: {
+  /** Whether the Today line is drawn (the same setting as the View menu's). */
+  todayLine: boolean
+  onTodayLine: (v: boolean) => void
   /** The blank border round the chart (chart units), and setting it. */
   border: number
   onBorder: (b: number) => void
@@ -160,7 +163,7 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
   useEffect(() => {
     const id = requestAnimationFrame(() => { const el = drawing(); setImg(el ? svgUrl(el) : null) })
     return () => cancelAnimationFrame(id)
-  }, [drawing, settings, bgColor, customControls, pages?.count, range, namesW, wrapped, border])
+  }, [drawing, settings, bgColor, customControls, pages?.count, range, namesW, wrapped, border, todayLine])
 
   const p = pageOf(settings.page)
   const set = (c: Partial<ExportSettings>) => onSettings({ ...settings, ...c })
@@ -242,6 +245,10 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
             {border !== DEFAULT_BORDER && <button className="btn small-btn" onClick={() => onBorder(DEFAULT_BORDER)}>Reset</button>}
           </div>
         </div>
+        <label className="inline-check xp-today" title="The dashed line marking today (also in the View menu)">
+          <input type="checkbox" checked={todayLine} onChange={(e) => onTodayLine(e.target.checked)} />
+          Today line
+        </label>
         <div className="xp-group" title="When a schedule is taller than a page">
           <span>Tall schedules</span>
           <div className="segmented small-seg">

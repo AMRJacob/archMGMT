@@ -130,8 +130,10 @@ export default function ScheduleChart({
   project, phases, tasks, people, mode, firmName, svgRef, editable = false,
   onMovePhase, onMoveTask, onOpenTask, onPan, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
   ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false, labelW = DEFAULT_LABEL, onLabelW,
-  border = DEFAULT_BORDER, pageH, sliced = false,
+  border = DEFAULT_BORDER, pageH, sliced = false, todayLine = true,
 }: {
+  /** The dashed Today line (and its entry in the legend). */
+  todayLine?: boolean
   /** Printing with pageH: also draw one page-sized slice of the chart per page (class xp-print-page), for the print. */
   sliced?: boolean
   /** Exports: the blank border round the chart, in chart units (the drawing is cropped or widened round the same chart). */
@@ -553,7 +555,7 @@ export default function ScheduleChart({
   if (footY !== rowsBottom) gaps.push({ from: rowsBottom, top: footY })
 
   const t = today()
-  const showToday = has && t >= start && t <= end
+  const showToday = todayLine && has && t >= start && t <= end
 
   // Legend: one diamond per kind of milestone actually on the chart, then Today.
   const shownMilestones = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && r.task.is_milestone)

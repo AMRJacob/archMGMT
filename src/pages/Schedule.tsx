@@ -99,6 +99,8 @@ export default function Schedule() {
   // The last thing added here, so we can say so when the current filters hide it.
   const [justAdded, setJustAdded] = useState<string | null>(null)
   const [dayMarks, setDayMarks] = useSaved<'on' | 'off'>('archmgmt.dayMarks', 'on')
+  // The dashed Today line, on the timeline and in exports (each person's own choice).
+  const [todayStr, setTodayStr] = useSaved<'on' | 'off'>('archmgmt.todayLine', 'on')
   const [xBg, setXBg] = useSaved<ExportBg>('archmgmt.exportBg', 'white')
   const [xPage, setXPage] = useSaved<ExportPage>('archmgmt.exportPage', 'letter')
   const [xFit, setXFit] = useSaved<ExportFit>('archmgmt.exportFit', 'fit')
@@ -263,6 +265,10 @@ export default function Schedule() {
               <label className="pm-item check" title="Very light shading on every other row (for everyone on the project, and in exports)">
                 <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => setRules({ ...rules, stripes: e.target.checked })} />
                 Shade alternate rows
+              </label>
+              <label className="pm-item check" title="The dashed line marking today, on the timeline and in PDF / PNG exports. Just for you.">
+                <input type="checkbox" checked={todayStr === 'on'} onChange={(e) => setTodayStr(e.target.checked ? 'on' : 'off')} />
+                Today line
               </label>
             </>
           )}
@@ -638,7 +644,7 @@ export default function Schedule() {
             <ScheduleChart project={pres ? xProject : project} phases={shownPhases} phaseColorOf={phaseColors(pres ? xProject : project, phases.rows)}
               wrap={pres ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} fold={pres ? undefined : fold}
               notes={pres ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
-              firmName={FIRM_NAME} editable window={chartWindow} dayMarks={dayMarks === 'on'} width={chartW} colors={pres ? xColors : chartColors(theme)} showHeader={false} keepOrder
+              firmName={FIRM_NAME} editable window={chartWindow} dayMarks={dayMarks === 'on'} todayLine={todayStr === 'on'} width={chartW} colors={pres ? xColors : chartColors(theme)} showHeader={false} keepOrder
               onPan={months ? (d) => setWinStart((w) => addDays(w, d)) : undefined}
               onMovePhase={plan.movePhase}
               onMoveTask={(t, s, d) => moveShown(t as ShownTask, s, d)}
@@ -713,7 +719,7 @@ export default function Schedule() {
           const chart = (
             <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
               firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors} labelW={xNamesW} border={xBorder} pageH={xPageH} sliced={Boolean(xPageH)}
-              window={win} dayMarks={dayMarks === 'on'} ticks={xRangeOn === 'pages' ? ticks : undefined}
+              window={win} dayMarks={dayMarks === 'on'} todayLine={todayStr === 'on'} ticks={xRangeOn === 'pages' ? ticks : undefined}
               pageLabel={printWins.length > 1 ? `Page ${i + 1} of ${printWins.length}` : undefined} />
           )
           // Continuing onto more pages, the chart prints as its own pages (cut between rows); otherwise one page.
@@ -727,12 +733,13 @@ export default function Schedule() {
         <div className="export-strip" aria-hidden="true">
           <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
             firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW} labelW={xNamesW} border={xBorder} pageH={xPageH}
-            dayMarks={dayMarks === 'on'} ticks={ticks} />
+            dayMarks={dayMarks === 'on'} todayLine={todayStr === 'on'} ticks={ticks} />
         </div>
       )}
       {previewing && (
         <ExportPreview drawing={previewDrawing} settings={xSettings} zoom={months ? { label: zoomLabel, dates: viewDates } : null} pages={xPages}
           customControls={xBg === 'custom' ? customControls : undefined} onSettings={setXSettings}
+          todayLine={todayStr === 'on'} onTodayLine={(v) => setTodayStr(v ? 'on' : 'off')}
           namesW={xNamesW} onNamesW={setNamesW} border={xBorder} onBorder={(b) => setXBorderStr(String(b))} wrapped={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} bgColor={xColors.bg} saving={saving}
           onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onPdf={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
       )}

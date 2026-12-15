@@ -2124,3 +2124,4 @@ tr.hidden-project td { opacity: 0.6; }
 .xp-border-row { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; }
 .xp-border-row input[type=range] { width: 130px; }
 .xp-border-val { min-width: 42px; font-weight: 500; color: var(--ink); font-size: 12.5px; }
+.xp-controls label.xp-today { flex-direction: row; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: var(--ink); align-self: flex-end; padding-bottom: 6px; }
