@@ -13,6 +13,12 @@ export interface PresentationRules {
   tasks: boolean
   /** Shown by the rules but hidden by hand. */
   hidden: string[]
+  /** Presentation view: long task names wrap onto more lines instead of being cut short. */
+  wrap?: boolean
+  /** Timeline (both views and exports): very light shading on every other row. */
+  stripes?: boolean
+  /** Presentation view: each task's notes under its name. Off by default (notes are often internal). */
+  notes?: boolean
 }
 
 export const DEFAULT_RULES: PresentationRules = { milestones: 'all', sheets: false, tasks: false, hidden: [] }

@@ -216,7 +216,10 @@ const onDelete: Record<TableName, { table: TableName; column: string; action: 'c
     { table: 'tasks', column: 'project_id', action: 'cascade' },
     { table: 'meeting_notes', column: 'project_id', action: 'cascade' },
   ],
-  phases: [{ table: 'tasks', column: 'phase_id', action: 'null' }],
+  phases: [
+    { table: 'tasks', column: 'phase_id', action: 'null' },
+    { table: 'phases', column: 'parent_id', action: 'null' },
+  ],
   tasks: [
     { table: 'tasks', column: 'parent_id', action: 'cascade' },
     { table: 'meeting_notes', column: 'task_id', action: 'null' },

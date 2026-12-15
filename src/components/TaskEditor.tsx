@@ -54,7 +54,7 @@ export default function TaskEditor({
       <div className="qp-sub muted small">{phase?.name ?? 'No phase'}{task.is_milestone ? ` · ${milestoneType(task.milestone_type)?.label ?? 'Untyped'} milestone` : ''}</div>
       <TaskControls task={task} people={people} phases={phases} onPatch={onPatch} onDelete={() => { onDelete(); onClose() }} />
       <label className="qp-desc"><span>Description</span>
-        <TextField multiline value={task.notes ?? null} placeholder="Add a description…" onSave={(v) => onPatch({ notes: v })} />
+        <TextField multiline value={task.notes ?? null} placeholder="Add a description or note (can show under the task on the timeline)…" onSave={(v) => onPatch({ notes: v })} />
       </label>
       <div className="qp-foot">
         <button className="btn primary" onClick={() => finish.current()}>Done</button>

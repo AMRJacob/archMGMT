@@ -49,6 +49,26 @@ export default function PresentationFilter({ rules, onChange, picked, hiddenPhas
       </Pop>
       {toggle(rules.sheets, 'sheets')}
       {toggle(rules.tasks, 'tasks')}
+      <Pop className="filter-pop" title="How rows look (for everyone on the project, and in exports)"
+        label={<span className={`filter-chip${rules.wrap || rules.stripes || rules.notes ? ' on' : ''}`}>Layout ▾</span>}>
+        {() => (
+          <>
+            <div className="pm-label">Rows</div>
+            <label className="pm-item check">
+              <input type="checkbox" checked={Boolean(rules.wrap)} onChange={(e) => onChange({ ...rules, wrap: e.target.checked })} />
+              Wrap long task names
+            </label>
+            <label className="pm-item check">
+              <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => onChange({ ...rules, stripes: e.target.checked })} />
+              Shade alternate rows
+            </label>
+            <label className="pm-item check" title="Each task’s notes (its description in the task panel), under its name">
+              <input type="checkbox" checked={Boolean(rules.notes)} onChange={(e) => onChange({ ...rules, notes: e.target.checked })} />
+              Show task notes
+            </label>
+          </>
+        )}
+      </Pop>
       <span className="muted small">
         {extras.length ? `${extras.join(' · ')}. ` : ''}Right-click anything in the working view to add or hide it.
         {rules.hidden.length > 0 && <> <button className="linkbtn" onClick={() => onChange({ ...rules, hidden: [] })}>Unhide all</button></>}

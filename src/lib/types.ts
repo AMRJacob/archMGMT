@@ -66,6 +66,10 @@ export interface Phase {
   client_visible: boolean
   /** Its place in the project's colour palette; stays put when phases are reordered. */
   color_slot?: number | null
+  /** The phase this one sits in (one level deep); empty for an ordinary phase. */
+  parent_id?: string | null
+  /** On a phase with subphases: show each subphase (true, the default) or the phase as one bar. Shared. */
+  show_subphases?: boolean
 }
 
 /** 'section' is a Project Manual spec section (e.g. 08 71 00 Door Hardware); it holds tasks and items like a sheet. */

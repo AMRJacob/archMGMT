@@ -6,6 +6,7 @@ import { assigneesOf, assignPatch, initialsOf } from '../lib/assignees.ts'
 import { MILESTONE_TYPES, milestoneType } from '../lib/milestones.ts'
 import { useRowLayout, widthOf, type RowColumn } from '../lib/rowColumns.ts'
 import { EFFORTS, TASK_STATUSES, type Person, type Phase, type Task, type TaskStatus } from '../lib/types.ts'
+import { phaseOrder } from '../lib/subphases.ts'
 
 /**
  * Click-to-change controls for a task: each piece of a row opens a small menu right where it is.
@@ -191,7 +192,8 @@ export function AssigneeChip({ task, people, onPatch }: { task: Task; people: Pe
 export function MoreMenu({ task, phases, onPatch, onDelete }: {
   task: Task; phases: Phase[]; onPatch: (c: Partial<Task>) => void; onDelete: () => void
 }) {
-  const sorted = [...phases].sort((a, b) => a.sort_order - b.sort_order)
+  // Each phase followed by its subphases (indented).
+  const sorted = phaseOrder(phases)
   return (
     <Pop title="More" align="right" className="more-pop" label={<span className="more-dots">⋯</span>}>
       {(close) => (
@@ -204,7 +206,7 @@ export function MoreMenu({ task, phases, onPatch, onDelete }: {
           <div className="pm-sep" />
           <div className="pm-label">Phase</div>
           {sorted.map((p) => (
-            <button key={p.id} className={`pm-item${task.phase_id === p.id ? ' on' : ''}`} onClick={() => { onPatch({ phase_id: p.id }); close() }}>{p.name}</button>
+            <button key={p.id} className={`pm-item${task.phase_id === p.id ? ' on' : ''}`} onClick={() => { onPatch({ phase_id: p.id }); close() }}>{p.parent_id && sorted.some((x) => x.id === p.parent_id) ? <span className="pm-sub">{p.name}</span> : p.name}</button>
           ))}
           <div className="pm-sep" />
           <button className="pm-item danger" onClick={() => { if (window.confirm(`Delete "${task.title}"?`)) { onDelete(); close() } }}>Delete task</button>

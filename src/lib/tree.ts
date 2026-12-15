@@ -186,8 +186,43 @@ export function visibleAtLevel(tree: Tree, level: DetailLevel): { task: Task; de
   return out
 }
 
+/**
+ * The timeline with hand folding: the detail level sets where everything starts (opened to that level), and an
+ * arrow on a phase or on anything with something under it opens or closes just that one.
+ *  - A closed phase still shows its milestones (as the "Phases" level does).
+ *  - An open task shows everything under it except checklist items; a closed one shows as a summary of its branch.
+ * Each row says whether it has an arrow (_fold) and which way it points.
+ */
+export function visibleWithFolds(
+  tree: Tree,
+  level: DetailLevel,
+  /** A hand-set state for a task (true open, false closed), or undefined to follow the level. */
+  taskOpen: (id: string) => boolean | undefined,
+  /** Whether a phase is open (its rows show). */
+  phaseOpen: (phaseId: string | null) => boolean,
+): { task: Task; depth: number; frontier: boolean; fold?: 'open' | 'closed' }[] {
+  const out: { task: Task; depth: number; frontier: boolean; fold?: 'open' | 'closed' }[] = []
+  const byLevel = (t: Task) => t.is_milestone || KIND_RANK[kindOf(t)] <= level
+  const walk = (pid: string | null, depth: number) => {
+    for (const t of childrenOf(tree, pid)) {
+      if (isItem(t)) continue
+      if (pid === null && !phaseOpen(t.phase_id)) {
+        // A closed phase: only its milestones (nothing under them).
+        if (t.is_milestone) out.push({ task: t, depth: 0, frontier: true })
+        continue
+      }
+      const kids = childrenOf(tree, t.id).filter((c) => !isItem(c))
+      const open = kids.length ? (taskOpen(t.id) ?? (level > 0 && kids.some(byLevel))) : false
+      out.push({ task: t, depth, frontier: !open, fold: kids.length ? (open ? 'open' : 'closed') : undefined })
+      if (open) walk(t.id, depth + 1)
+    }
+  }
+  walk(null, 0)
+  return out
+}
+
 /** A copy of a task carrying its shown dates and tree position, for the schedule views. */
-export type ShownTask = Task & { _depth?: number; _rolled?: boolean }
+export type ShownTask = Task & { _depth?: number; _rolled?: boolean; _fold?: 'open' | 'closed' }
 
 export function asShown(tree: Tree, t: Task, depth: number): ShownTask {
   const r = rolledDates(tree, t)

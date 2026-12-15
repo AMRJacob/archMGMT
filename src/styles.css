@@ -2051,3 +2051,12 @@ tr.hidden-project td { opacity: 0.6; }
 .notebook-overlay { position: fixed; inset: 0; z-index: 400; display: flex; flex-direction: column; background: var(--panel); }
 .notebook-overlay-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 .notebook-overlay .notebook-frame { flex: 1; min-height: 0; }
+
+/* Subphases (a phase inside another phase, e.g. a grant's steps inside Predevelopment) */
+.phase-sec.sub { margin-left: 26px; }
+.phase-sec.sub .phase-title { font-weight: 500; }
+.chip.sub-chip { background: var(--subtle); color: var(--muted); }
+.subphase-part { border-top: 1px dashed var(--line); }
+.subphase-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px 2px 32px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.subphase-head .dot { width: 8px; height: 8px; border-radius: 50%; }
+.pm-sub { padding-left: 14px; }

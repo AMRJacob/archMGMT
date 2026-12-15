@@ -3,6 +3,7 @@ import { addDays, formatDate, parseISO, shortDate, toISO, today } from '../lib/d
 import { phaseColors } from '../lib/colors.ts'
 import type { Person, Phase, Project, Task } from '../lib/types.ts'
 import type { ShownTask } from '../lib/tree.ts'
+import type { ShownPhase } from '../lib/subphases.ts'
 import { STUDIO_CHART, type ChartColors } from '../lib/theme.ts'
 import { whoLabel } from '../lib/assignees.ts'
 import { MILESTONE_TYPES, milestoneColor, milestoneType } from '../lib/milestones.ts'
@@ -27,6 +28,10 @@ const HEADER_BARE = 12
 const AXIS = 48
 const ROW_PHASE = 36
 const ROW_TASK = 26
+/** Each extra line of a wrapped task name. */
+const LINE_H = 14
+/** Each line of a task's notes, shown under its name. */
+const NOTE_H = 13
 const ROW_ADD = 24
 const ROW_ZONE = 20
 const FOOTER = 64
@@ -75,6 +80,24 @@ function clip(s: string, max: number) {
   return s.length > max ? s.slice(0, max - 1) + '…' : s
 }
 
+/** Words onto lines of at most `max` characters (a long word is cut), at most `most` lines (the last ends in …). */
+function wrapWords(s: string, max: number, most: number): string[] {
+  const lines: string[] = []
+  let cur = ''
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    const next = cur ? `${cur} ${w}` : w
+    if (next.length <= max) { cur = next; continue }
+    if (cur) lines.push(cur)
+    cur = w.length > max ? clip(w, max) : w
+  }
+  if (cur) lines.push(cur)
+  if (lines.length <= most) return lines.length ? lines : ['']
+  // Too long: the last line carries on with the rest and is cut short with "…".
+  const kept = lines.slice(0, most)
+  kept[most - 1] = clip(lines.slice(most - 1).join(' '), max)
+  return kept
+}
+
 function range(a: string, b: string) {
   const y1 = a.slice(0, 4), y2 = b.slice(0, 4)
   return y1 === y2 ? `${shortDate(a)} – ${shortDate(b)}` : `${shortDate(a)}, ${y1} – ${shortDate(b)}, ${y2}`
@@ -91,8 +114,18 @@ function dragDates(start: string, end: string, mode: DragMode, d: number): [stri
 export default function ScheduleChart({
   project, phases, tasks, people, mode, firmName, svgRef, editable = false,
   onMovePhase, onMoveTask, onOpenTask, onPan, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
-  ticks, pageLabel,
+  ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false,
 }: {
+  /** Each task's notes (its description) under its name, in smaller grey text (up to three lines). */
+  notes?: boolean
+  /** Presentation view: long task names wrap onto more lines (the row grows) instead of being cut short. */
+  wrap?: boolean
+  /** Very light shading on every other task row. */
+  stripes?: boolean
+  /** Working view on screen: little arrows to open and close phases, and anything with something under it. */
+  fold?: { phaseOpen: (id: string) => boolean; togglePhase: (id: string) => void; toggleTask: (t: Task) => void }
+  /** Phase colours worked out from all of the project's phases (phases can be left out here when subphases are hidden). */
+  phaseColorOf?: Map<string, string>
   /** Tick detail to use instead of the one worked out from the window's length (exports split into pages). */
   ticks?: 'month' | 'week' | 'day'
   /** Exports split into pages: "Page 2 of 5", before the schedule's dates on the right. */
@@ -162,7 +195,7 @@ export default function ScheduleChart({
   const byStart = (a: Task, b: Task) =>
     (a.start_date ?? a.due_date ?? '').localeCompare(b.start_date ?? b.due_date ?? '') || a.sort_order - b.sort_order
 
-  const colorOf = phaseColors(project, sorted)
+  const colorOf = phaseColorOf ?? phaseColors(project, sorted)
   const palette = sorted.map((p) => colorOf.get(p.id)!)
   // Sheet work: a sheet or view, or anything under one (parents looked up among the tasks drawn here).
   const byId = new Map(tasks.map((t) => [t.id, t]))
@@ -195,7 +228,7 @@ export default function ScheduleChart({
       }
     }
     // (With the hover "+" between rows, the old "+ Add task" row isn't needed.)
-    if (editable && onAddAt && !onSeam && !pres && !setup) rows.push({ kind: 'add', phase, color })
+    if (editable && onAddAt && !onSeam && !pres && !setup && (!fold || fold.phaseOpen(phase.id))) rows.push({ kind: 'add', phase, color })
   })
   const loose = tasks.filter((t) => !t.phase_id && (!pres || presented(t))).sort(keepOrder ? () => 0 : byStart)
   if (loose.length) {
@@ -289,7 +322,7 @@ export default function ScheduleChart({
       if (moved && me) {
         rows.forEach((r, k) => {
           if (r.kind !== 'task' || !sibling(me, r.task)) return
-          if (cy >= rowY[k] && cy < rowY[k] + ROW_TASK) { target = r.task.id; at = cy < rowY[k] + ROW_TASK / 2 ? 'before' : 'after' }
+          if (cy >= rowY[k] && cy < rowY[k] + rowH[k]) { target = r.task.id; at = cy < rowY[k] + rowH[k] / 2 ? 'before' : 'after' }
         })
       }
       if (moved !== order.moved || target !== order.target || at !== order.place) setOrder({ ...order, moved, target, place: at })
@@ -354,15 +387,19 @@ export default function ScheduleChart({
     }
   }
 
-  /** Dates to draw, including any drag in progress (moving a phase carries its tasks). */
+  /** A phase moving with a drag in progress: the dragged phase, or a subphase of a dragged parent. */
+  const parentOfPhase = new Map(sorted.filter((p) => p.parent_id).map((p) => [p.id, p.parent_id!]))
+  const carried = (phaseId: string | null) =>
+    Boolean(phaseId && drag?.kind === 'phase' && drag.mode === 'move' && parentOfPhase.get(phaseId) === drag.id)
+  /** Dates to draw, including any drag in progress (moving a phase carries its tasks, and a parent its subphases). */
   const phaseDates = (p: Phase): [string, string] =>
-    drag?.kind === 'phase' && drag.id === p.id ? dragDates(p.start_date, p.end_date, drag.mode, drag.delta) : [p.start_date, p.end_date]
+    drag?.kind === 'phase' && (drag.id === p.id || carried(p.id)) ? dragDates(p.start_date, p.end_date, drag.id === p.id ? drag.mode : 'move', drag.delta) : [p.start_date, p.end_date]
   const taskDates = (t: Task): [string | null, string | null] => {
     const s0 = t.start_date ?? t.due_date, e0 = t.due_date ?? t.start_date
     if (!s0 || !e0) return [null, null]
     let d = 0, m: DragMode = 'move'
     if (drag?.kind === 'task' && drag.id === t.id) { d = drag.delta; m = t.is_milestone || (t as ShownTask)._rolled ? 'move' : drag.mode }
-    else if (drag?.kind === 'phase' && drag.mode === 'move' && drag.id === t.phase_id) d = drag.delta
+    else if (drag?.kind === 'phase' && drag.mode === 'move' && (drag.id === t.phase_id || carried(t.phase_id))) d = drag.delta
     return d ? dragDates(s0, e0, m, d) : [s0, e0]
   }
   const dragging = (kind: Drag['kind'], id: string) => drag?.moved && drag.kind === kind && drag.id === id
@@ -402,9 +439,39 @@ export default function ScheduleChart({
   const axisTop = HEADER
   const daily = scale === 'day' && dayMarks
   const rowsTop = axisTop + (daily ? AXIS + 12 : AXIS)
+  // Task names: one line cut short, or (presentation view, wrap on) up to three lines with the row growing to fit.
+  const depthOf = (t: Task) => Math.min(4, (t as ShownTask)._depth ?? 0)
+  const nameOf = (t: Task) => `${(t.kind === 'sheet' || t.kind === 'section') && t.sheet_number ? `${t.sheet_number}  ` : ''}${t.title}`
+  const wrapping = pres && wrap
+  const names = rows.map((r) => {
+    if (r.kind !== 'task') return []
+    const max = (pres ? 34 : 38) - depthOf(r.task) * 2
+    return wrapping ? wrapWords(nameOf(r.task), max, 3) : [clip(nameOf(r.task), max)]
+  })
+  // Notes under the name: each paragraph wrapped a little wider (smaller type), three lines at most.
+  const noteLines = rows.map((r) => {
+    if (!notes || r.kind !== 'task' || !r.task.notes?.trim()) return []
+    const max = (pres ? 40 : 44) - depthOf(r.task) * 2
+    const all = r.task.notes.trim().split(/\n+/).flatMap((para) => wrapWords(para, max, 3))
+    return all.length > 3 ? [...all.slice(0, 2), clip(all.slice(2).join(' '), max)] : all
+  })
+  /** The name block's height: the bar and dates line up with it, the notes sit below. */
+  const nameH = rows.map((r, i) => r.kind === 'task' ? ROW_TASK + (names[i].length - 1) * LINE_H : 0)
+  const rowH = rows.map((r, i) => r.kind === 'task' ? nameH[i] + (noteLines[i].length ? noteLines[i].length * NOTE_H + 4 : 0) : r.kind === 'add' ? ROW_ADD : r.kind === 'zone' ? ROW_ZONE : ROW_PHASE)
+  // Alternate shading: counted afresh under each phase and zone heading, so each group starts unshaded.
+  const shaded: boolean[] = []
+  {
+    let n = 0
+    for (const r of rows) {
+      if (r.kind !== 'task') { n = 0; shaded.push(false); continue }
+      shaded.push(stripes && n % 2 === 1)
+      n++
+    }
+  }
+  const folding = Boolean(fold && editable && !pres && !setup)
   const rowY: number[] = []
   let y = rowsTop
-  for (const r of rows) { rowY.push(y); y += r.kind === 'task' ? ROW_TASK : r.kind === 'add' ? ROW_ADD : r.kind === 'zone' ? ROW_ZONE : ROW_PHASE }
+  rows.forEach((_, i) => { rowY.push(y); y += rowH[i] })
   const rowsBottom = y
   const H = rowsBottom + FOOTER
 
@@ -446,6 +513,16 @@ export default function ScheduleChart({
       </g>
     )
   }
+  /** A small open / close arrow, tinted from the row's own background so it stays quiet. */
+  const foldArrow = (cx: number, cy: number, open: boolean, bg: string, onClick: () => void, title: string) => (
+    <g className="fold-arrow" style={{ cursor: 'pointer' }} onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); onClick() }}>
+      <title>{title}</title>
+      <rect x={cx - 8} y={cy - 8} width={16} height={16} fill="transparent" />
+      <path d={open ? `M${cx - 4} ${cy - 2} L${cx + 4} ${cy - 2} L${cx} ${cy + 3} Z` : `M${cx - 2} ${cy - 4} L${cx + 3} ${cy} L${cx - 2} ${cy + 4} Z`}
+        fill={mixHex(bg, C.ink, 0.3)} />
+    </g>
+  )
   const dragLabel = (bx: number, bw: number, cy: number, text: string) => (
     <g pointerEvents="none">
       <rect x={bx + bw + 8} y={cy - 10} width={text.length * 6.6 + 14} height={20} rx={4} fill={C.ink} />
@@ -590,13 +667,16 @@ export default function ScheduleChart({
         const ry = rowY[i]
         if (r.kind === 'group' || r.kind === 'phase') {
           const label = r.kind === 'phase' ? r.phase.name : r.label
+          const sub = r.kind === 'phase' && Boolean((r.phase as ShownPhase)._sub)
           const [ps, pe] = r.kind === 'phase' ? phaseDates(r.phase) : ['', '']
           return (
             <g key={i}>
               <rect x={M} y={ry} width={W - 2 * M} height={ROW_PHASE} fill={C.band} />
               <line x1={M} x2={W - M} y1={ry} y2={ry} stroke={C.line} />
-              <rect x={M} y={ry + 8} width={4} height={ROW_PHASE - 16} rx={2} fill={r.color} />
-              <text x={M + 14} y={ry + 23} fontSize={14} fontWeight={600} fill={C.ink}>{clip(label, 31)}</text>
+              <rect x={M + (sub ? 14 : 0)} y={ry + 8} width={4} height={ROW_PHASE - 16} rx={2} fill={r.color} />
+              {folding && r.kind === 'phase' && foldArrow(M + (sub ? 28 : 14) + 4, ry + ROW_PHASE / 2, fold!.phaseOpen(r.phase.id), C.band,
+                () => fold!.togglePhase(r.phase.id), fold!.phaseOpen(r.phase.id) ? `Close ${r.phase.name}: show only its milestones` : `Open ${r.phase.name}`)}
+              <text x={M + (sub ? 28 : 14) + (folding ? 14 : 0)} y={ry + 23} fontSize={sub ? 13 : 14} fontWeight={sub ? 500 : 600} fill={C.ink}>{clip(label, (sub ? 28 : 31) - (folding ? 2 : 0))}</text>
               {r.kind === 'phase' && (
                 <text x={x0 - 14} y={ry + 23} fontSize={11} fill={C.muted} textAnchor="end">{`${shortDate(ps)} – ${shortDate(pe)}`}</text>
               )}
@@ -607,7 +687,7 @@ export default function ScheduleChart({
           // An outline round the zone across the whole schedule (no fill), with a little gap between zones, and the heading.
           const zc = r.zone === 'sheets' ? ZONE_SHEETS : r.zone === 'manual' ? ZONE_MANUAL : ZONE_GENERAL
           const zl = r.zone === 'sheets' ? 'SHEETS' : r.zone === 'manual' ? 'PROJECT MANUAL' : 'GENERAL TASKS'
-          const h = ROW_ZONE + r.rows * ROW_TASK
+          const h = ROW_ZONE + rowH.slice(i + 1, i + 1 + r.rows).reduce((a, b) => a + b, 0)
           return (
             <g key={i} pointerEvents="none">
               <rect x={M} y={ry + 3} width={W - 2 * M} height={h - 6} rx={4} fill="none" stroke={zc} strokeOpacity={0.3} />
@@ -640,24 +720,34 @@ export default function ScheduleChart({
           )
         }
         const task = r.task
-        const cy = ry + ROW_TASK / 2
+        const cy = ry + nameH[i] / 2
         const [ts, te] = taskDates(task)
+        const lines = names[i]
+        const tx = M + 30 + depthOf(task) * 14
         const right = pres
           ? (task.is_milestone ? (te ? formatDate(te) : '') : ts && te ? range(ts, te) : '')
           : whoLabel(task, people)
         return (
           <g key={i} opacity={task.status === 'done' && !pres ? 0.55 : 1}>
             {/* Working view: a very light line under each task, across the whole chart, to follow the row. */}
-            {!pres && rows[i + 1]?.kind === 'task' && <line x1={M + 24} x2={W - M - 4} y1={ry + ROW_TASK - 0.5} y2={ry + ROW_TASK - 0.5} stroke={C.line} strokeOpacity={0.7} pointerEvents="none" />}
-            <text x={M + 30 + Math.min(4, (task as ShownTask)._depth ?? 0) * 14} y={cy + 4} fontSize={12.5} fill={C.ink}
+            {shaded[i] && <rect x={M} y={ry} width={W - 2 * M} height={rowH[i]} fill={C.ink} opacity={0.03} pointerEvents="none" />}
+            {!pres && rows[i + 1]?.kind === 'task' && <line x1={M + 24} x2={W - M - 4} y1={ry + rowH[i] - 0.5} y2={ry + rowH[i] - 0.5} stroke={C.line} strokeOpacity={0.7} pointerEvents="none" />}
+            {folding && (task as ShownTask)._fold && foldArrow(tx - 10, cy, (task as ShownTask)._fold === 'open', shaded[i] ? mixHex(C.bg, C.ink, 0.03) : C.bg,
+              () => fold!.toggleTask(task), (task as ShownTask)._fold === 'open' ? 'Close: hide what’s under it' : 'Open: show what’s under it')}
+            <text x={tx} y={cy + 4 - ((lines.length - 1) * LINE_H) / 2} fontSize={12.5} fill={C.ink}
               fontWeight={task.kind === 'sheet' || task.kind === 'section' ? 600 : 400}
               opacity={order?.moved && order.id === task.id ? 0.4 : 1}
               style={editable ? { cursor: order?.moved ? 'grabbing' : onReorder ? 'grab' : 'pointer' } : undefined}
               onPointerDown={editable && onReorder ? (e) => startOrder(e, task) : undefined}
               onClick={editable && !onReorder ? () => onOpenTask?.(task) : undefined}>
-              {clip(`${(task.kind === 'sheet' || task.kind === 'section') && task.sheet_number ? `${task.sheet_number}  ` : ''}${task.title}`, (pres ? 34 : 38) - Math.min(4, (task as ShownTask)._depth ?? 0) * 2)}
+              {lines.length === 1 ? lines[0] : lines.map((l, k) => <tspan key={k} x={tx} dy={k ? LINE_H : 0}>{l}</tspan>)}
             </text>
-            <text x={x0 - 14} y={cy + 4} fontSize={11} fill={C.muted} textAnchor="end">{right}</text>
+            <text x={x0 - 14} y={cy + 4 - ((lines.length - 1) * LINE_H) / 2} fontSize={11} fill={C.muted} textAnchor="end">{right}</text>
+            {noteLines[i].length > 0 && (
+              <text x={tx} y={ry + nameH[i] + 7} fontSize={11} fontStyle="italic" fill={C.muted} pointerEvents="none">
+                {noteLines[i].map((l, k) => <tspan key={k} x={tx} dy={k ? NOTE_H : 0}>{l}</tspan>)}
+              </text>
+            )}
           </g>
         )
       })}
@@ -665,7 +755,7 @@ export default function ScheduleChart({
       {order?.moved && order.target && (() => {
         const k = rows.findIndex((r) => r.kind === 'task' && r.task.id === order.target)
         if (k < 0) return null
-        const ly = order.place === 'before' ? rowY[k] : rowY[k] + ROW_TASK
+        const ly = order.place === 'before' ? rowY[k] : rowY[k] + rowH[k]
         return <g pointerEvents="none"><line x1={M + 24} x2={W - M} y1={ly} y2={ly} stroke={C.accent} strokeWidth={2} /><circle cx={M + 24} cy={ly} r={3.5} fill={C.accent} /></g>
       })()}
       {daily && (
@@ -685,13 +775,22 @@ export default function ScheduleChart({
         if (r.kind === 'phase') {
           const [ps, pe] = phaseDates(r.phase)
           const bx = x(ps), bw = Math.max(2, xEnd(pe) - bx)
+          // A phase with subphases takes its dates from them: it moves (carrying them) but doesn't resize. While its
+          // subphases show, its bar is a thin summary line over theirs.
+          const kids = (r.phase as ShownPhase)._kids ?? 0
+          const summary = kids > 0 && r.phase.show_subphases !== false
           return (
             <g key={`b${i}`}>
-              <rect x={bx} y={ry + 10} width={bw} height={16} rx={3} fill={r.color}
-                stroke={dragging('phase', r.phase.id) ? C.ink : 'none'} strokeWidth={1.5} />
-              {editable && <rect x={bx + 3} y={ry + 15} width={2} height={6} rx={1} fill="#fff" opacity={0.6} pointerEvents="none" />}
-              {editable && <rect x={bx + bw - 5} y={ry + 15} width={2} height={6} rx={1} fill="#fff" opacity={0.6} pointerEvents="none" />}
-              {handles('phase', r.phase.id, bx, bw, ry + 6, 24, true)}
+              {summary ? (
+                <path d={`M${bx} ${ry + 12} H${bx + bw} V${ry + 24} l-5 -5 H${bx + 5} l-5 5 Z`} fill={r.color}
+                  stroke={dragging('phase', r.phase.id) ? C.ink : 'none'} strokeWidth={1.5} />
+              ) : (
+                <rect x={bx} y={ry + 10} width={bw} height={16} rx={3} fill={r.color}
+                  stroke={dragging('phase', r.phase.id) ? C.ink : 'none'} strokeWidth={1.5} />
+              )}
+              {editable && !kids && <rect x={bx + 3} y={ry + 15} width={2} height={6} rx={1} fill="#fff" opacity={0.6} pointerEvents="none" />}
+              {editable && !kids && <rect x={bx + bw - 5} y={ry + 15} width={2} height={6} rx={1} fill="#fff" opacity={0.6} pointerEvents="none" />}
+              {handles('phase', r.phase.id, bx, bw, ry + 6, 24, !kids)}
               {dragging('phase', r.phase.id) && dragLabel(bx, bw, ry + 18, `${shortDate(ps)} – ${shortDate(pe)}`)}
             </g>
           )
@@ -699,7 +798,7 @@ export default function ScheduleChart({
         if (r.kind !== 'task') return null
         const task = r.task
         const done = task.status === 'done'
-        const cy = ry + ROW_TASK / 2
+        const cy = ry + nameH[i] / 2
         const [ts, te] = taskDates(task)
         if (!ts || !te) {
           // Not placed yet: the whole row is the place to click.
@@ -708,7 +807,7 @@ export default function ScheduleChart({
           const [a, b] = pl ? (pl.a <= pl.b ? [pl.a, pl.b] : [pl.b, pl.a]) : ['', '']
           return (
             <g key={`b${i}`} className="placer">
-              <rect x={x0} y={ry + 1} width={cw} height={ROW_TASK - 2} fill={C.accent} opacity={pl ? 0.06 : 0.035} rx={3}
+              <rect x={x0} y={ry + 1} width={cw} height={rowH[i] - 2} fill={C.accent} opacity={pl ? 0.06 : 0.035} rx={3}
                 style={{ cursor: 'crosshair', touchAction: 'none' }} data-drag={`place:${task.id}`} onPointerDown={(e) => startPlace(e, task.id)} />
               {pl && (task.is_milestone
                 ? <rect x={x(pl.a) + dayW / 2 - 5.5} y={cy - 5.5} width={11} height={11} fill={C.accent} transform={`rotate(45 ${x(pl.a) + dayW / 2} ${cy})`} pointerEvents="none" />
@@ -766,7 +865,7 @@ export default function ScheduleChart({
         const next = rows[i + 1]
         // A phase heading directly over its zone heading needs no line of its own.
         if (r.kind === 'phase' && next?.kind === 'zone') return null
-        const h = r.kind === 'task' ? ROW_TASK : r.kind === 'zone' ? ROW_ZONE : ROW_PHASE
+        const h = rowH[i]
         const ly = rowY[i] + h
         // The zone this line sits in: the nearest zone heading above it in the same phase.
         let zone: ChartSeam['zone'] = null
@@ -789,7 +888,7 @@ export default function ScheduleChart({
           (on top, so nothing drags while choosing). Tasks in a hidden phase are hidden with it. */}
       {setup && rows.map((r, i) => {
         if (r.kind !== 'phase' && r.kind !== 'task') return null
-        const ry = rowY[i], h = r.kind === 'phase' ? ROW_PHASE : ROW_TASK
+        const ry = rowY[i], h = rowH[i]
         const phaseOf = r.kind === 'task' ? sorted.find((p) => p.id === r.task.phase_id) : r.phase
         const phaseOn = !phaseOf || phaseOf.client_visible
         const on = r.kind === 'phase' ? r.phase.client_visible : phaseOn && presented(r.task)

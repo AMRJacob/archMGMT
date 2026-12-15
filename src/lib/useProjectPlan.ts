@@ -3,6 +3,7 @@ import { useRows } from './data.ts'
 import { addDays, daysBetween } from './dates.ts'
 import type { Person, Phase, Task } from './types.ts'
 import { buildTree, descendants, shiftTreeChanges } from './tree.ts'
+import { subphasesOf } from './subphases.ts'
 
 type Change = { table: 'tasks' | 'phases'; id: string; prev: Record<string, unknown>; next: Record<string, unknown> }
 
@@ -99,15 +100,32 @@ export function useProjectPlan(projectId: string) {
     apply(shiftTreeChanges(tree, real, days).map(({ task, next }) => taskChange(task, next)))
   }, [apply, tasks.rows])
 
-  /** Move or resize a phase. When the whole phase moves, its tasks move with it. */
-  const movePhase = useCallback((p: Phase, start: string, end: string, withTasks: boolean) => {
-    const changes: Change[] = [{ table: 'phases', id: p.id, prev: pick(p, ['start_date', 'end_date']), next: { start_date: start, end_date: end } }]
+  /**
+   * Move or resize a phase. When the whole phase moves, its tasks move with it. A phase with subphases takes its
+   * dates from them, so it only moves (never resizes), carrying every subphase and all their tasks along.
+   */
+  const movePhase = useCallback((shown: Phase, start: string, end: string, withTasks: boolean) => {
+    const p = phases.rows.find((x) => x.id === shown.id) ?? shown
+    const kids = subphasesOf(phases.rows, p.id)
+    const phaseChange = (x: Phase, next: Partial<Phase>): Change => ({ table: 'phases', id: x.id, prev: pick(x, Object.keys(next)), next })
+    if (kids.length) {
+      // The display copy's start is the subphases' span, so the drag distance is measured from it.
+      const delta = daysBetween(shown.start_date, start)
+      if (!delta) return
+      const changes: Change[] = [phaseChange(p, { start_date: addDays(p.start_date, delta), end_date: addDays(p.end_date, delta) })]
+      for (const k of kids) changes.push(phaseChange(k, { start_date: addDays(k.start_date, delta), end_date: addDays(k.end_date, delta) }))
+      const ids = new Set([p.id, ...kids.map((k) => k.id)])
+      for (const t of tasks.rows.filter((x) => x.phase_id && ids.has(x.phase_id))) changes.push(taskChange(t, shiftDates(t, delta)))
+      apply(changes)
+      return
+    }
+    const changes: Change[] = [phaseChange(p, { start_date: start, end_date: end })]
     const delta = daysBetween(p.start_date, start)
     if (withTasks && delta) {
       for (const t of tasks.rows.filter((x) => x.phase_id === p.id)) changes.push(taskChange(t, shiftDates(t, delta)))
     }
     apply(changes)
-  }, [apply, tasks.rows])
+  }, [apply, tasks.rows, phases.rows])
 
   // Ctrl/Cmd+Z, except while typing in a field.
   useEffect(() => {

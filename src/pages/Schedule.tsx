@@ -25,8 +25,9 @@ import AgendaList from '../components/AgendaList.tsx'
 import PhoneTimeline from '../components/PhoneTimeline.tsx'
 import { deletePhaseQuestion, phaseContents } from '../lib/phaseWork.ts'
 import { useProjectPlan } from '../lib/useProjectPlan.ts'
+import { displayPhases, rollUp, shownPhaseId, showsSubphases } from '../lib/subphases.ts'
 import { mondayOf } from '../lib/workload.ts'
-import { asShown, buildTree, DETAIL_LEVELS, movedBy, passesWork, workGroupOf, visibleAtLevel, type DetailLevel, type ShownTask, type WorkFilter } from '../lib/tree.ts'
+import { asShown, buildTree, DETAIL_LEVELS, movedBy, passesWork, workGroupOf, visibleAtLevel, visibleWithFolds, type DetailLevel, type ShownTask, type WorkFilter } from '../lib/tree.ts'
 
 type View = 'list' | 'timeline' | 'calendar' | 'board'
 type Zoom = 'all' | '12' | '6' | '3'
@@ -68,12 +69,17 @@ export default function Schedule() {
   const [group, setGroup] = useSaved<BoardGroup>('archmgmt.boardGroup', 'status')
   const [zoom, setZoom] = useSaved<Zoom>('archmgmt.timelineZoom', 'all')
   const [winStart, setWinStart] = useState(defaultWindowStart)
+  // Working view: notes under task names on the timeline (each person's own choice; the presentation view has its own).
+  const [notesStr, setNotesStr] = useSaved<'on' | 'off'>('archmgmt.timelineNotes', 'off')
   const [levelStr, setLevelStr] = useSaved<'0' | '1' | '2' | '3'>('archmgmt.detailLevel', '2')
   // (A level saved before views were removed can be 3; that's now the top, 2.)
   const level = Math.min(2, Number(levelStr)) as DetailLevel
   const [editingId, setEditingId] = useState<string | null>(null)
   const [newTaskId, setNewTaskId] = useState<string | null>(null)
   const [phaseEdit, setPhaseEdit] = useState<string | null>(null)
+  // Timeline folding by hand: ids (phases as "phase:<id>") opened (true) or closed (false) with the little arrows.
+  // Choosing a detail level starts again from that level. Kept for this project until switching projects.
+  const [folds, setFolds] = useState<{ pid: string; open: Record<string, boolean> }>({ pid: '', open: {} })
   const [seam, setSeam] = useState<ChartSeam | null>(null)
   const [spot, setSpot] = useState<(Omit<ChartSpot, 'phase'> & { phase: Phase | null }) | null>(null)
   // The hidden export drawings: one per printed page (one, unless split into pages at the zoom), plus the long strip
@@ -124,8 +130,13 @@ export default function Schedule() {
   const kindsHere = new Set(tasks.rows.filter((t) => !t.is_milestone && t.kind !== 'item').map((t) => workGroupOf(tree, t)))
   const workApplies = level > 0 && kindsHere.size > 1
   const shown = visibleAtLevel(tree, level).filter((v) => !workApplies || passesWork(tree, v.task, work))
-  const treeRows: ShownTask[] = shown.map((v) => asShown(tree, v.task, v.depth))
-  const frontierRows: ShownTask[] = shown.filter((v) => v.frontier).map((v) => asShown(tree, v.task, v.depth))
+  // Subphases: views get the phases as shown (a parent with "Show subphases" off holds its subphases' work), and the
+  // rows they draw are copies moved to that phase. Edits go to the real rows (real()), so nothing is saved by this.
+  const shownPhases = displayPhases(phases.rows)
+  // Where adds land: phases as shown, minus parents whose subphases show (their subphases take the work).
+  const addPhases = shownPhases.filter((p) => !(p._kids && showsSubphases(p)))
+  const treeRows: ShownTask[] = rollUp(phases.rows, shown.map((v) => asShown(tree, v.task, v.depth)))
+  const frontierRows: ShownTask[] = rollUp(phases.rows, shown.filter((v) => v.frontier).map((v) => asShown(tree, v.task, v.depth)))
   const real = (t: Task) => tree.byId.get(t.id) ?? t
 
   // Presentation view: rules (milestones, sheets, top-level tasks) plus hand-picked items, minus hidden ones.
@@ -138,9 +149,24 @@ export default function Schedule() {
     if (c.rules) setRules(c.rules)
   }
   // Presentation view has its own Show rules, so the Detail slider and the General Tasks / Sheets filter don't apply.
+  // Working view timeline: opened to the detail level, then as the arrows have set each phase and branch.
+  const foldOpen = folds.pid === project.id ? folds.open : {}
+  const toShownPhase = shownPhaseId(phases.rows)
+  const phaseIsOpen = (id: string) => foldOpen[`phase:${id}`] ?? level > 0
+  const foldedRows: ShownTask[] = rollUp(phases.rows, visibleWithFolds(tree, level, (id) => foldOpen[id],
+    (pid) => { const sp = toShownPhase(pid); return sp ? phaseIsOpen(sp) : true })
+    .filter((v) => !workApplies || passesWork(tree, v.task, work))
+    .map((v) => ({ ...asShown(tree, v.task, v.depth), _fold: v.fold })))
+  const setFold = (key: string, open: boolean) =>
+    setFolds({ pid: project.id, open: { ...foldOpen, [key]: open } })
+  const fold = {
+    phaseOpen: phaseIsOpen,
+    togglePhase: (id: string) => setFold(`phase:${id}`, !phaseIsOpen(id)),
+    toggleTask: (t: Task) => setFold(t.id, (t as ShownTask)._fold !== 'open'),
+  }
   const chartRows: ShownTask[] = mode === 'presentation'
-    ? visibleAtLevel(tree, 2).map((v) => asShown(tree, v.task, 0))
-    : treeRows
+    ? rollUp(phases.rows, visibleAtLevel(tree, 2).map((v) => asShown(tree, v.task, 0)))
+    : foldedRows
   /** A drag on a shown copy: whole branches move together; plain tasks take the new dates. */
   const moveShown = (t: ShownTask, s: string | null, d: string | null) => {
     if (t._rolled) plan.shiftTask(real(t), movedBy(t, s, d))
@@ -178,9 +204,14 @@ export default function Schedule() {
       title={levelOff ? 'Presentation view uses its own Show rules (on the left); switch to Working view to use this.' : undefined}>
     <div className="level-ctl" title={DETAIL_LEVELS.map((l) => `${l.label}: ${l.hint}`).join('\n')}>
       <span className="muted small">Detail</span>
-      <input type="range" min={0} max={2} step={1} value={level} aria-label="Detail level"
-        disabled={levelOff} onChange={(e) => setLevelStr(e.target.value as '0' | '1' | '2' | '3')} />
-      <span className="level-name" title={DETAIL_LEVELS.find((l) => l.value === level)?.hint}>{DETAIL_LEVELS.find((l) => l.value === level)?.label}</span>
+      {/* Each click opens or closes everything to that level; the arrows on the timeline then fine-tune it. */}
+      <div className="segmented small-seg" role="group" aria-label="Detail level">
+        {DETAIL_LEVELS.map((l) => (
+          <button key={l.value} className={level === l.value ? 'on' : ''} disabled={levelOff}
+            title={`${l.hint}. Opens or closes everything to this level (the arrows on the timeline then open or close one at a time).`}
+            onClick={() => { setLevelStr(String(l.value) as '0' | '1' | '2'); setFolds({ pid: project.id, open: {} }) }}>{l.label}</button>
+        ))}
+      </div>
     </div>
     </span>
     </>
@@ -200,6 +231,7 @@ export default function Schedule() {
     else if (!passesWork(tree, t, work)) { why = `the Show filter is set to ${work === 'tasks' ? 'General Tasks' : work === 'sheets' ? 'Sheets' : 'Project Manual'}`; fix = () => setWork('all') }
     else if (level < 2) { why = `Detail is set to “${DETAIL_LEVELS.find((l) => l.value === level)?.label}”`; fix = () => setLevelStr('2') }
     else if (view !== 'timeline') { why = 'this view shows the lowest level of each branch'; fix = null }
+    else if (Object.keys(foldOpen).length) { why = 'it’s inside something closed with the arrows on the timeline'; fix = () => setFolds({ pid: project.id, open: {} }); fixLabel = 'Open everything' }
     else return null
     return (
       <div className="hidden-note no-print" role="status">
@@ -215,7 +247,7 @@ export default function Schedule() {
 
   async function addTask(defaults: Partial<Task>, open = true) {
     const t = today()
-    const phase = phases.rows.find((p) => p.start_date <= t && t <= p.end_date) ?? phases.rows[0]
+    const phase = addPhases.find((p) => p.start_date <= t && t <= p.end_date) ?? addPhases[0]
     const start = mondayOf(t)
     const created = await tasks.add({
       project_id: project!.id, phase_id: phase?.id ?? null, title: 'New task', assignee_id: null,
@@ -237,7 +269,7 @@ export default function Schedule() {
 
   /** The phase a day falls in (or the nearest one), for adding from the calendar. */
   const phaseOn = (d: string): Phase | null => {
-    const sorted = [...phases.rows].sort((a, b) => a.start_date.localeCompare(b.start_date))
+    const sorted = [...addPhases].sort((a, b) => a.start_date.localeCompare(b.start_date))
     return sorted.find((p) => p.start_date <= d && d <= p.end_date) ?? sorted.filter((p) => p.start_date <= d).pop() ?? sorted[0] ?? null
   }
 
@@ -447,7 +479,8 @@ export default function Schedule() {
       ))}
     </span>
   )
-  const palette = [...phases.rows].sort((a, b) => a.sort_order - b.sort_order).map((p) => colorOf.get(p.id)!)
+  // Views that colour by position get the colours of the phases as shown (in their order).
+  const palette = shownPhases.map((p) => colorOf.get(p.id)!)
 
 
   return (
@@ -473,7 +506,7 @@ export default function Schedule() {
       {view === 'timeline' && phone && (
         <>
           <div className="subbar no-print"><span className="grow" />{levelControl}</div>
-          <PhoneTimeline phases={phases.rows} rows={treeRows} people={people.rows} colorOf={colorOf} onOpen={(t) => openTask(real(t))} />
+          <PhoneTimeline phases={shownPhases} rows={treeRows} people={people.rows} colorOf={colorOf} onOpen={(t) => openTask(real(t))} />
         </>
       )}
       {view === 'timeline' && !phone && (
@@ -489,6 +522,18 @@ export default function Schedule() {
               <label className={`inline-check setup-toggle${setup === 'on' ? ' on' : ''}`} title="Grey out what the presentation view won't show; click phases and tasks to add or remove them">
                 <input type="checkbox" checked={setup === 'on'} onChange={(e) => setSetup(e.target.checked ? 'on' : 'off')} />
                 Presentation setup
+              </label>
+            )}
+            {mode === 'working' && view === 'timeline' && (
+              <label className={`inline-check setup-toggle${rules.stripes ? ' on' : ''}`} title="Very light shading on every other row (for everyone on the project, and in exports)">
+                <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => setRules({ ...rules, stripes: e.target.checked })} />
+                Shade rows
+              </label>
+            )}
+            {mode === 'working' && view === 'timeline' && (
+              <label className={`inline-check setup-toggle${notesStr === 'on' ? ' on' : ''}`} title="Each task's notes (its description in the task panel), under its name. Just for you.">
+                <input type="checkbox" checked={notesStr === 'on'} onChange={(e) => setNotesStr(e.target.checked ? 'on' : 'off')} />
+                Notes
               </label>
             )}
             {mode === 'working' ? (
@@ -545,7 +590,9 @@ export default function Schedule() {
           </div>
           <div className={`card chart-card no-print${phone ? ' phone-scroll' : ''}`} ref={phone ? undefined : chartBox}>
             <div ref={phone ? chartBox : undefined} style={phone ? { width: 980 } : undefined}>
-            <ScheduleChart project={pres ? xProject : project} phases={phases.rows} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
+            <ScheduleChart project={pres ? xProject : project} phases={shownPhases} phaseColorOf={phaseColors(pres ? xProject : project, phases.rows)}
+              wrap={rules.wrap} stripes={rules.stripes} fold={pres ? undefined : fold}
+              notes={pres ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
               firmName={FIRM_NAME} editable window={chartWindow} dayMarks={dayMarks === 'on'} width={chartW} colors={pres ? xColors : chartColors(theme)} showHeader={false} keepOrder
               onPan={months ? (d) => setWinStart((w) => addDays(w, d)) : undefined}
               onMovePhase={plan.movePhase}
@@ -569,7 +616,7 @@ export default function Schedule() {
       {view === 'list' && (
         <>
           <div className="subbar no-print"><span className="grow" />{levelControl}</div>
-          <AgendaList tasks={frontierRows.map(real)} tree={tree} phases={phases.rows} people={people.rows} palette={palette}
+          <AgendaList tasks={rollUp(phases.rows, frontierRows.map(real))} tree={tree} phases={shownPhases} people={people.rows} palette={palette}
             onToggle={(t) => plan.patchTask(t, { status: t.status === 'done' ? 'todo' : 'done' })} onOpen={openTask} />
         </>
       )}
@@ -578,7 +625,7 @@ export default function Schedule() {
       )}
       {view === 'calendar' && (
         <div className="card pad no-print">
-          <CalendarView phases={phases.rows} tasks={frontierRows} people={people.rows} palette={palette}
+          <CalendarView phases={shownPhases} tasks={frontierRows} people={people.rows} palette={palette}
             onShiftTask={(t, d) => plan.shiftTask(real(t), d)} onOpenTask={openTask}
             onAddOn={(d) => void addHere(phaseOn(d), d)}
             onContextAt={(sp) => setSpot({ ...sp, phase: sp.task ? phases.rows.find((p) => p.id === sp.task!.phase_id) ?? phaseOn(sp.date) : phaseOn(sp.date) })} />
@@ -603,7 +650,7 @@ export default function Schedule() {
             </span>
             {levelControl}
           </div>
-          <BoardView group={group} phases={phases.rows} tasks={frontierRows} people={people.rows} palette={palette}
+          <BoardView group={group} phases={shownPhases} tasks={frontierRows} people={people.rows} palette={palette}
             team={project.team ?? []}
             onTeam={(team) => void patchProject(project.id, { team })}
             groupOf={level === 0 || (workApplies && work !== 'all') ? undefined : (t) => workGroupOf(tree, real(t))}
@@ -618,7 +665,7 @@ export default function Schedule() {
         style={{ '--pbg': xColors.bg, '--ph': `${pageOf(xPage).h}in`, '--pm': `${PAGE_MARGIN}in` } as CSSProperties}>
         {printWins.map((win, i) => (
           <div key={win ? win[0] : 'all'} className="xp-print-page">
-            <ScheduleChart project={xProject} phases={phases.rows} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
+            <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={rules.wrap} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
               firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors}
               window={win} dayMarks={dayMarks === 'on'} ticks={xRangeOn === 'pages' ? ticks : undefined}
               pageLabel={printWins.length > 1 ? `Page ${i + 1} of ${printWins.length}` : undefined} />
@@ -628,7 +675,7 @@ export default function Schedule() {
       {/* The whole schedule at the zoom as one long drawing: the split-into-pages preview and PNG. Never printed. */}
       {xRangeOn === 'pages' && stripWin && (
         <div className="export-strip" aria-hidden="true">
-          <ScheduleChart project={xProject} phases={phases.rows} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
+          <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={rules.wrap} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
             firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW}
             dayMarks={dayMarks === 'on'} ticks={ticks} />
         </div>
@@ -642,7 +689,7 @@ export default function Schedule() {
       {phaseEdit && (() => {
         const ph = phases.rows.find((x) => x.id === phaseEdit)
         return ph ? (
-          <PhaseEditor phase={ph} deleteQuestion={deletePhaseQuestion(ph.name, tasks.rows, ph.id)}
+          <PhaseEditor phase={ph} phases={phases.rows} deleteQuestion={deletePhaseQuestion(ph.name, tasks.rows, ph.id)}
             onPatch={(c) => void phases.patch(ph.id, c)} onDelete={() => {
               const c = phaseContents(tasks.rows, ph.id)
               void removeMany('tasks', [...c.sheets, ...c.sections, ...c.tasks, ...c.milestones].map((t) => t.id))

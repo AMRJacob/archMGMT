@@ -22,7 +22,12 @@ with Gantt charts that export ready to hand to a client.
 - **People**: staff (role, weekly capacity hours, time off) and consultants (company, discipline).
   Consultants can be assigned tasks but aren't counted in staff workload.
 - **Projects**: number, name, client, PM, status, dates
-- **Phases**: Predesign / SD / DD / CD / Bidding / CA bars on the schedule; can be shown to the client or hidden
+- **Phases**: Predesign / SD / DD / CD / Bidding / CA bars on the schedule; can be shown to the client or hidden.
+  A phase can hold **subphases**, one level deep (e.g. Predevelopment holding a grant's Mobilization, Procurement and
+  Site Investigations): phase menu › *Add subphase*, or *Part of* in a phase's editor. The parent takes its dates from
+  its subphases (drag it to move them all). Its **Show subphases** switch (phase editor, shared, followed by the
+  presentation view) shows each subphase as its own bar, or the parent as one bar holding all of their work
+  (`supabase/migrations/0033`, `src/lib/subphases.ts`).
 - **Hierarchy** inside a phase: **sheet → view → task → item**. Sheets have a number and type; views sit under
   sheets; tasks are scheduled work; items are checklist lines / info (never scheduled). Parents take their dates
   from what's under them, and only the bottom scheduled level counts toward workload.
@@ -55,7 +60,11 @@ carrying about three medium tasks at once.
   - *Board*: columns by status (kanban), by phase, or by week (post-it pull plan; a strip on each note shows its phase);
     drag cards between columns.
   - **Show** All / General Tasks / Sheets on all three (General Tasks hides sheets and their views; milestones always show),
-    and a **Detail** slider: Sheets / Views / Tasks.
+    and **Detail** buttons (Phases / Tasks, Sheets & Sections / + Tasks Inside): a click opens or closes everything to
+    that level. On the timeline, small arrows on phases and on anything with something under it then open or close one
+    at a time (a closed phase still shows its milestones).
+  - *Shade rows* (working view) and *Layout* (presentation view: wrap long task names, shade rows) are saved with the
+    project, so everyone's view and exports match.
   - Undo (button or Ctrl+Z) reverses drags and moves.
 - **Project colours**: each project picks one root colour and a scheme (swatch next to its number on Overview).
   Every phase gets a different hue that harmonises with the root (Balanced, Triad or Complementary), all at one

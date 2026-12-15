@@ -13,6 +13,7 @@ import { Pop } from '../components/TaskChips.tsx'
 import { area, money, parseAmount } from '../lib/amount.ts'
 import { formatDate, maxDate, minDate, today as todayISO } from '../lib/dates.ts'
 import { PROJECT_STATUSES, type Person, type Phase, type Project, type ProjectStatus, type Task } from '../lib/types.ts'
+import { displayPhases, showsSubphases } from '../lib/subphases.ts'
 
 interface Row {
   project: Project
@@ -140,7 +141,8 @@ export default function Projects() {
     const tree = buildTree(tasks.rows)
     return projects.projects.map((p) => {
       const ph = phases.rows.filter((x) => x.project_id === p.id)
-      const current = ph.filter((x) => x.start_date <= today && today <= x.end_date) // overlapping phases can both be current
+      // Overlapping phases can both be current. Phases as shown: a parent whose subphases show gives way to them.
+      const current = displayPhases(ph).filter((x) => x.start_date <= today && today <= x.end_date && !(x._kids && showsSubphases(x)))
       const ts = tasks.rows.filter((t) => t.project_id === p.id && !t.is_milestone && isWorkLeaf(tree, t))
       return {
         project: p,

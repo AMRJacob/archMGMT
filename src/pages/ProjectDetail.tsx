@@ -16,6 +16,7 @@ import { PhaseClearDialog, PhaseSetupDialog } from '../components/SetupDialogs.t
 import { insertMany, removeMany } from '../lib/data.ts'
 import { notify } from '../lib/live.ts'
 import { deletePhaseQuestion, phaseContents } from '../lib/phaseWork.ts'
+import { displayPhases, phaseOrder, shownPhaseId, showsSubphases, spanOf, subphasesOf, topPhases } from '../lib/subphases.ts'
 import { buildTree, isWorkLeaf } from '../lib/tree.ts'
 import { addDays, daysBetween, formatDate, maxDate, minDate, nextMonday, shortDate, today } from '../lib/dates.ts'
 import ColorPicker from '../components/ColorPicker.tsx'
@@ -66,28 +67,31 @@ export default function ProjectDetail() {
   const setupId = setupLocal ?? params.get('setup')
   const closeSetup = () => { setSetupLocal(null); if (params.get('setup')) { params.delete('setup'); setParams(params, { replace: true }) } }
 
-  const sortedPhases = useMemo(
-    () => [...phases.rows].sort((a, b) => a.sort_order - b.sort_order || a.start_date.localeCompare(b.start_date)),
-    [phases.rows],
-  )
+  // Every phase in order (each parent followed by its subphases), and the phases as shown: a parent with
+  // "Show subphases" off stands for its subphases (their work shows inside it).
+  const sortedPhases = useMemo(() => phaseOrder(phases.rows), [phases.rows])
+  const shownList = useMemo(() => displayPhases(phases.rows), [phases.rows])
   const t = today()
-  // Phases can overlap (e.g. a grant process beside design): every phase running today is current.
-  const currentPhases = sortedPhases.filter((p) => p.start_date <= t && t <= p.end_date)
+  // Phases can overlap (e.g. a grant process beside design): every phase running today is current. A parent whose
+  // subphases show isn't counted itself (its running subphase is).
+  const currentPhases = shownList.filter((p) => p.start_date <= t && t <= p.end_date && !(p._kids && showsSubphases(p)))
   const currentIds = new Set(currentPhases.map((p) => p.id))
-    ?? sortedPhases.find((p) => p.start_date > t) ?? sortedPhases[sortedPhases.length - 1]
+    ?? shownList.find((p) => p.start_date > t) ?? shownList[shownList.length - 1]
 
   // ?find=<task id> (from search): open its phase, scroll to it, flash it.
   const findId = params.get('find')
   // Which phases are expanded: the current one by default, reset when switching projects.
   if (openFor !== id) { setOpenFor(id); setOpenIds(null) }
-  const findPhase = findId ? tasks.rows.find((x) => x.id === findId)?.phase_id : null
+  // (A task in a hidden subphase shows inside its parent, so open the parent.)
+  const findPhase = findId ? shownPhaseId(phases.rows)(tasks.rows.find((x) => x.id === findId)?.phase_id ?? null) : null
   const open = new Set([...(openIds ?? currentPhases.map((p) => p.id)), ...(findPhase ? [findPhase] : [])])
   useEffect(() => {
     if (!findId) return
     const t = tasks.rows.find((x) => x.id === findId)
     if (!t) return
     // Keep its phase open once the search link is gone.
-    const opened = setTimeout(() => { if (t.phase_id) setOpenIds(new Set([...open, t.phase_id!])) }, 0)
+    const shownIn = shownPhaseId(phases.rows)(t.phase_id)
+    const opened = setTimeout(() => { if (shownIn) setOpenIds(new Set([...open, shownIn])) }, 0)
     // The phase may take a render or two to open: look for the row for up to two seconds.
     const until = Date.now() + 2000
     const timer = setInterval(() => {
@@ -113,6 +117,9 @@ export default function ProjectDetail() {
       .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done')
         || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || a.sort_order - b.sort_order)
   const unphased = tasksFor(null)
+  /** A phase's own phase and, when its subphases are hidden, theirs: everything shown inside it. */
+  const heldBy = (p: Phase) => [p, ...(showsSubphases(p) ? [] : subphasesOf(phases.rows, p.id))]
+  const shownTasksFor = (p: Phase) => heldBy(p).flatMap((x) => tasksFor(x.id))
 
   if (projects.loading) return <p className="muted">Loading…</p>
   if (!project) return <p>No project chosen. <Link to="/">See all projects</Link></p>
@@ -139,8 +146,10 @@ export default function ProjectDetail() {
   const nextMilestone = tasks.rows.filter((x) => x.is_milestone && x.due_date && x.due_date >= t).sort((a, b) => a.due_date!.localeCompare(b.due_date!))[0]
 
   async function addPhase() {
-    const last = sortedPhases[sortedPhases.length - 1]
-    const s = last ? addDays(last.end_date, 1) : nextMonday()
+    const tops = topPhases(phases.rows)
+    const last = tops[tops.length - 1]
+    const lastEnd = maxDate(phases.rows.map((p) => p.end_date))
+    const s = lastEnd ? addDays(lastEnd, 1) : nextMonday()
     const p = await phases.add({ project_id: id, name: 'New phase', sort_order: (last?.sort_order ?? -1) + 1, start_date: s, end_date: addDays(s, 27), client_visible: true, color_slot: nextSlot() })
     setOpenIds(new Set([...open, p.id]))
   }
@@ -163,16 +172,33 @@ export default function ProjectDetail() {
     void tasks.reload()
   }
 
-  /** Reorder phases (Overview, timeline and exports follow this order; dates don't change). */
+  /** The phases a phase is ordered among: ordinary phases, or the other subphases of its parent. */
+  const siblingsOf = (p: Phase) => {
+    const par = p.parent_id ? phases.rows.find((x) => x.id === p.parent_id) : undefined
+    return par ? subphasesOf(phases.rows, par.id) : topPhases(phases.rows)
+  }
+  /**
+   * Reorder phases (Overview, timeline and exports follow this order; dates don't change). A phase moves among
+   * its siblings: a parent takes its subphases along, and a subphase stays inside its parent.
+   */
   function movePhaseOrder(id: string, targetId: string, side: 'before' | 'after') {
     if (id === targetId) return
-    const order = sortedPhases.filter((x) => x.id !== id)
-    const moving = sortedPhases.find((x) => x.id === id)
+    const moving = phases.rows.find((x) => x.id === id)
     if (!moving) return
-    const at = order.findIndex((x) => x.id === targetId) + (side === 'after' ? 1 : 0)
+    const sibs = siblingsOf(moving)
+    // Dropped on a subphase of another parent (or a parent's subphase on a top-level phase): order by that
+    // subphase's parent instead, when the moving phase is a top-level one.
+    let target = sibs.find((x) => x.id === targetId)
+    if (!target && !moving.parent_id) {
+      const t0 = phases.rows.find((x) => x.id === targetId)
+      target = t0?.parent_id ? sibs.find((x) => x.id === t0.parent_id) : undefined
+    }
+    if (!target || target.id === id) return
+    const order = sibs.filter((x) => x.id !== id)
+    const at = order.findIndex((x) => x.id === target!.id) + (side === 'after' ? 1 : 0)
     order.splice(at, 0, moving)
     // Pin every phase's colour first, so the new order doesn't repaint them.
-    const slots = phaseSlots(sortedPhases)
+    const slots = phaseSlots(phases.rows)
     order.forEach((x, i) => {
       const c: Partial<Phase> = {}
       if (x.sort_order !== i) c.sort_order = i
@@ -183,6 +209,7 @@ export default function ProjectDetail() {
 
   function phaseItems(p: Phase): MenuItem[] {
     const filled = tasksFor(p.id).length > 0
+    const sibs = siblingsOf(p)
     const ask = (what: PhaseAdd['what']) => () => { setOpenIds(new Set([...open, p.id])); setPhaseAdd({ phaseId: p.id, add: { what, n: Date.now() } }) }
     return [
       { label: 'Add general task', run: ask('task') },
@@ -197,35 +224,47 @@ export default function ProjectDetail() {
       { label: 'Change dates…', run: () => setEditingPhase(p.id) },
       { label: p.client_visible ? 'Hide from presentation view' : 'Show in presentation view', run: () => void phases.patch(p.id, { client_visible: !p.client_visible }) },
       'sep',
-      { label: 'Move up', disabled: sortedPhases[0]?.id === p.id, run: () => { const i = sortedPhases.findIndex((x) => x.id === p.id); if (i > 0) movePhaseOrder(p.id, sortedPhases[i - 1].id, 'before') } },
-      { label: 'Move down', disabled: sortedPhases[sortedPhases.length - 1]?.id === p.id, run: () => { const i = sortedPhases.findIndex((x) => x.id === p.id); if (i < sortedPhases.length - 1) movePhaseOrder(p.id, sortedPhases[i + 1].id, 'after') } },
+      { label: 'Move up', disabled: sibs[0]?.id === p.id, run: () => { const i = sibs.findIndex((x) => x.id === p.id); if (i > 0) movePhaseOrder(p.id, sibs[i - 1].id, 'before') } },
+      { label: 'Move down', disabled: sibs[sibs.length - 1]?.id === p.id, run: () => { const i = sibs.findIndex((x) => x.id === p.id); if (i < sibs.length - 1) movePhaseOrder(p.id, sibs[i + 1].id, 'after') } },
       'sep',
-      { label: 'Add phase after', run: () => void addPhaseAfter(p) },
+      { label: p.parent_id ? 'Add subphase after' : 'Add phase after', run: () => void addPhaseAfter(p) },
+      ...(!p.parent_id ? [{ label: 'Add subphase', run: () => void addSubphase(p) }] : []),
+      ...(subphasesOf(phases.rows, p.id).length ? [{ label: showsSubphases(p) ? 'Hide subphases' : 'Show subphases', run: () => void phases.patch(p.id, { show_subphases: !showsSubphases(p) }) }] : []),
       'sep',
       { label: 'Delete phase', danger: true, run: () => void deletePhase(p) },
     ]
   }
 
-  const nextSlot = () => Math.max(-1, ...phaseSlots(sortedPhases).values()) + 1
+  const nextSlot = () => Math.max(-1, ...phaseSlots(phases.rows).values()) + 1
 
+  /** A new phase right after this one, among its siblings (a subphase's goes in the same parent). */
   async function addPhaseAfter(p: Phase) {
-    const later = sortedPhases.filter((x) => x.sort_order > p.sort_order)
+    const later = siblingsOf(p).filter((x) => x.sort_order > p.sort_order)
     for (const x of later) void phases.patch(x.id, { sort_order: x.sort_order + 1 })
-    const s = addDays(p.end_date, 1)
-    const n = await phases.add({ project_id: id, name: 'New phase', sort_order: p.sort_order + 1, start_date: s, end_date: addDays(s, 27), client_visible: true, color_slot: nextSlot() })
+    const s = addDays(spanOf(phases.rows, p)[1], 1)
+    const n = await phases.add({ project_id: id, name: p.parent_id ? 'New subphase' : 'New phase', sort_order: p.sort_order + 1, start_date: s, end_date: addDays(s, 27), client_visible: true, color_slot: nextSlot(), parent_id: p.parent_id ?? null })
     setEditingPhase(n.id)
   }
 
-  const colorOf = phaseColors(project, sortedPhases)
-  const palette = sortedPhases.map((p) => colorOf.get(p.id)!)
-  const phaseColor = (i: number) => palette[i]
+  /** A new subphase at the end of a phase's subphases (the first one starts with the phase). */
+  async function addSubphase(p: Phase) {
+    const kids = subphasesOf(phases.rows, p.id)
+    const last = kids[kids.length - 1]
+    const s = last ? addDays(last.end_date, 1) : p.start_date
+    const n = await phases.add({ project_id: id, name: 'New subphase', sort_order: (last?.sort_order ?? -1) + 1, start_date: s, end_date: addDays(s, 27), client_visible: true, color_slot: nextSlot(), parent_id: p.id })
+    if (!showsSubphases(p)) void phases.patch(p.id, { show_subphases: true })
+    setEditingPhase(n.id)
+  }
+
+  const colorOf = phaseColors(project, phases.rows)
+  const phaseColor = (p: Phase) => colorOf.get(p.id)!
   const { accent, soft } = projectAccent(project.color)
   const span = start && end ? Math.max(1, daysBetween(start, end) + 1) : 1
   // Lanes for the phase strip: each phase takes the first lane where it doesn't overlap another.
   const stripLanes = (() => {
     const lane = new Map<string, number>()
     const ends: string[] = []
-    for (const p of sortedPhases) {
+    for (const p of shownList) {
       let l = ends.findIndex((e) => e < p.start_date)
       if (l < 0) { l = ends.length; ends.push('') }
       ends[l] = p.end_date
@@ -233,6 +272,22 @@ export default function ProjectDetail() {
     }
     return { lane, count: Math.max(1, ends.length) }
   })()
+
+  /** The saved phase behind a shown copy (a parent's shown dates are its subphases' span). */
+  const realPhase = (p: Phase) => phases.rows.find((x) => x.id === p.id) ?? p
+  const planTreeFor = (ph: Phase) => (
+                  <PlanTree phase={ph} tree={viewTree} emptyNote={mineOn ? 'Nothing assigned to you in this phase.' : undefined} phases={phases.rows} people={people.rows} projectId={id}
+                    onPatch={patchTask} onPatchMany={patchMany}
+                    presented={(x) => isPresented(rulesOf(project), x)}
+                    onAddNote={(x) => void nh.add(x)}
+                    noteCount={(x) => nh.forTask(x).length}
+                    onOpenNotes={(x) => { const n = nh.latestFor(x); if (n) nh.open(n.id) }}
+                    onTogglePresented={(x) => { const c = togglePresented(rulesOf(project), x); if (c.task) patchTask(x, c.task); if (c.rules) void projects.patch(id, { presentation: c.rules }) }}
+                    request={phaseAdd?.phaseId === ph.id ? phaseAdd.add : null} onRequestDone={() => setPhaseAdd(null)}
+                    onDrop={(tid) => void tasks.drop(tid)}
+                    onAdd={async (row) => { const c = await tasks.add(row); if (mineOn) setAddedHere((s) => new Set(s).add(c.id)); return c }}
+                    onAddMany={async (rows) => { await insertMany<Task>('tasks', rows); await tasks.reload() }} />
+  )
 
   const taskRow = (x: Task) => (
     <li key={x.id} className={`trow${x.status === 'done' ? ' done' : ''}`}>
@@ -318,16 +373,16 @@ export default function ProjectDetail() {
       {[projects.error, phases.error, tasks.error].filter(Boolean).map((e) => <p key={e} className="error">{e}</p>)}
 
       {/* Where the project is: all phases at a glance */}
-      {sortedPhases.length > 0 && start && (
+      {shownList.length > 0 && start && (
         <div className="phase-strip">
           {/* Phases placed by their dates; phases that run at the same time (e.g. a grant process beside design) get their own lane. */}
           <div className="strip-bar" style={{ height: stripLanes.count * 30 + (stripLanes.count - 1) * 4 }}>
-            {sortedPhases.map((p, i) => {
+            {shownList.map((p) => {
               const left = (daysBetween(start!, p.start_date) / span) * 100
               const width = ((daysBetween(p.start_date, p.end_date) + 1) / span) * 100
               return (
                 <button key={p.id} className={`strip-seg${currentIds.has(p.id) ? ' now' : ''}${p.end_date < t ? ' past' : ''}`}
-                  style={{ left: `calc(${left}% + 1px)`, width: `calc(${width}% - 2px)`, top: (stripLanes.lane.get(p.id) ?? 0) * 34, background: phaseColor(i), color: textOn(phaseColor(i)) }}
+                  style={{ left: `calc(${left}% + 1px)`, width: `calc(${width}% - 2px)`, top: (stripLanes.lane.get(p.id) ?? 0) * 34, background: phaseColor(p), color: textOn(phaseColor(p)) }}
                   title={`${p.name}: ${shortDate(p.start_date)} – ${shortDate(p.end_date)}`}
                   onClick={() => { setOpenIds(new Set([...open, p.id])); document.getElementById(`phase-${p.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>
                   <span>{p.name}</span>
@@ -361,15 +416,15 @@ export default function ProjectDetail() {
       </div>
       <RowColumnsHeader />
       <div className="phase-list">
-        {sortedPhases.map((p, i) => {
-          const leaves = work(tasksFor(p.id))
+        {shownList.map((p) => {
+          const leaves = work(shownTasksFor(p))
           const done = leaves.filter((x) => x.status === 'done').length
           const openCount = leaves.length - done
           const isOpen = open.has(p.id)
           const isNow = currentIds.has(p.id)
           return (
-            <div key={p.id} id={`phase-${p.id}`} style={{ '--pc': phaseColor(i) } as CSSProperties}
-              className={`phase-sec${isOpen ? ' open' : ''}${isNow ? ' now' : ''}${p.end_date < t ? ' past' : ''}${dragPhase === p.id ? ' dragging' : ''}${dropPhase?.id === p.id ? ` drop-${dropPhase.side}` : ''}`}
+            <div key={p.id} id={`phase-${p.id}`} style={{ '--pc': phaseColor(p) } as CSSProperties}
+              className={`phase-sec${p._sub ? ' sub' : ''}${isOpen ? ' open' : ''}${isNow ? ' now' : ''}${p.end_date < t ? ' past' : ''}${dragPhase === p.id ? ' dragging' : ''}${dropPhase?.id === p.id ? ` drop-${dropPhase.side}` : ''}`}
               onDragOver={(e) => {
                 if (!dragPhase || dragPhase === p.id) return
                 e.preventDefault()
@@ -390,7 +445,7 @@ export default function ProjectDetail() {
                 onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(p.id) } }}
                 onContextMenu={(e) => { e.preventDefault(); setPhaseMenu({ x: e.clientX, y: e.clientY, phase: p }) }}>
                 <svg className="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
-                <span className="dot" style={{ background: phaseColor(i) }} />
+                <span className="dot" style={{ background: phaseColor(p) }} />
                 {renaming === p.id ? (
                   <span className="phase-title" onClick={(e) => e.stopPropagation()}>
                     <TextField value={p.name} autoFocus className="phase-name-edit"
@@ -401,6 +456,7 @@ export default function ProjectDetail() {
                   <span className="phase-title" title="Double-click to rename" onDoubleClick={(e) => { e.stopPropagation(); setRenaming(p.id) }}>{p.name}</span>
                 )}
                 {isNow && <span className="chip">Current</span>}
+                {p._kids ? <span className="chip sub-chip" title={showsSubphases(p) ? 'Its subphases show below' : 'Its subphases’ work shows inside it'}>{p._kids} subphase{p._kids === 1 ? '' : 's'}{showsSubphases(p) ? '' : ' · hidden'}</span> : null}
                 <span className="phase-sum">
                   <span className="muted">{shortDate(p.start_date)} – {shortDate(p.end_date)}</span>
                   <span className="progress" title={`${done} of ${leaves.length} done`}>
@@ -412,28 +468,29 @@ export default function ProjectDetail() {
                   onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setPhaseMenu({ x: r.right - 220, y: r.bottom + 4, phase: p }) }}>⋯</span>
               </div>
               {isOpen && (
-                <div className="phase-body" onContextMenu={(e) => {
+<div className="phase-body" onContextMenu={(e) => {
                   // Right-clicking the phase's empty space (around "Set up", or below the list) gives the phase's add menu.
                   if (e.defaultPrevented || (e.target as HTMLElement).closest('input, textarea')) return
                   e.preventDefault(); setPhaseMenu({ x: e.clientX, y: e.clientY, phase: p })
                 }}>
-                  {tasksFor(p.id).length === 0 && (
+                  {shownTasksFor(p).length === 0 && !p._kids && (
                     <div className="phase-empty">
                       <button className="btn primary" onClick={() => setSetupLocal(p.id)}>Set up {p.name}</button>
                       <span className="muted small">Pick the usual tasks, milestones and sheets for this phase in one go, or add one thing at a time below.</span>
                     </div>
                   )}
-                  <PlanTree phase={p} tree={viewTree} emptyNote={mineOn ? 'Nothing assigned to you in this phase.' : undefined} phases={phases.rows} people={people.rows} projectId={id}
-                    onPatch={patchTask} onPatchMany={patchMany}
-                    presented={(x) => isPresented(rulesOf(project), x)}
-                    onAddNote={(x) => void nh.add(x)}
-                    noteCount={(x) => nh.forTask(x).length}
-                    onOpenNotes={(x) => { const n = nh.latestFor(x); if (n) nh.open(n.id) }}
-                    onTogglePresented={(x) => { const c = togglePresented(rulesOf(project), x); if (c.task) patchTask(x, c.task); if (c.rules) void projects.patch(id, { presentation: c.rules }) }}
-                    request={phaseAdd?.phaseId === p.id ? phaseAdd.add : null} onRequestDone={() => setPhaseAdd(null)}
-                    onDrop={(tid) => void tasks.drop(tid)}
-                    onAdd={async (row) => { const c = await tasks.add(row); if (mineOn) setAddedHere((s) => new Set(s).add(c.id)); return c }}
-                    onAddMany={async (rows) => { await insertMany<Task>('tasks', rows); await tasks.reload() }} />
+                  {planTreeFor(realPhase(p))}
+                  {/* Subphases hidden: their work shows here, each under its own heading. */}
+                  {!showsSubphases(p) && subphasesOf(phases.rows, p.id).map((k) => (
+                    <div key={k.id} className="subphase-part" style={{ '--pc': phaseColor(k) } as CSSProperties}>
+                      <div className="subphase-head" onContextMenu={(e) => { e.preventDefault(); setPhaseMenu({ x: e.clientX, y: e.clientY, phase: k }) }}>
+                        <span className="dot" style={{ background: phaseColor(k) }} />
+                        <span>{k.name}</span>
+                        <span className="muted small">{shortDate(k.start_date)} – {shortDate(k.end_date)}</span>
+                      </div>
+                      {planTreeFor(k)}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -463,7 +520,7 @@ export default function ProjectDetail() {
       {editingPhase && (() => {
         const ph = phases.rows.find((x) => x.id === editingPhase)
         return ph ? (
-          <PhaseEditor phase={ph} deleteQuestion={deletePhaseQuestion(ph.name, tasks.rows, ph.id)} onPatch={(c) => void phases.patch(ph.id, c)}
+          <PhaseEditor phase={ph} phases={phases.rows} deleteQuestion={deletePhaseQuestion(ph.name, tasks.rows, ph.id)} onPatch={(c) => void phases.patch(ph.id, c)}
             onDelete={() => void deletePhase(ph, false)} onClose={() => setEditingPhase(null)} />
         ) : null
       })()}
