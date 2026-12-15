@@ -19,9 +19,15 @@ export type ChartMode = 'working' | 'presentation'
 /** Drawing width for exports; on screen the chart takes the width it's given so text stays its normal size. */
 export const EXPORT_W = 1400
 const M = 40 // outer margin
-const LABEL = 340 // label column width
+/** The names column's usual width, in chart units (it can be dragged wider or narrower). */
+export const DEFAULT_LABEL = 340
+/** The narrowest names column, and the least timeline left beside a wide one, in chart units. */
+export const MIN_LABEL = 180
+const MIN_TIMELINE = 260
+/** The names column width actually used in a drawing this wide. */
+export const clampLabel = (w: number, drawingW = EXPORT_W) => Math.round(Math.max(MIN_LABEL, Math.min(drawingW - 2 * M - MIN_TIMELINE, w)))
 /** Where the timeline starts across the drawing (outer margin + names column), and the right margin, in chart units. */
-export const CHART_X0 = M + LABEL
+export const chartX0 = (labelW = DEFAULT_LABEL) => M + labelW
 export const CHART_RIGHT = M
 const HEADER_FULL = 128
 const HEADER_BARE = 12
@@ -133,8 +139,12 @@ function dragDates(start: string, end: string, mode: DragMode, d: number): [stri
 export default function ScheduleChart({
   project, phases, tasks, people, mode, firmName, svgRef, editable = false,
   onMovePhase, onMoveTask, onOpenTask, onPan, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
-  ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false,
+  ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false, labelW = DEFAULT_LABEL, onLabelW,
 }: {
+  /** Width of the names column, in chart units (the timeline takes the rest, so it narrows as this widens). */
+  labelW?: number
+  /** On screen: the line between the names and the timeline can be dragged; called with the new width when let go. */
+  onLabelW?: (w: number) => void
   /** Each task's notes (its description) under its name, in smaller grey text (up to three lines). */
   notes?: boolean
   /** Long task names wrap onto more lines (up to six; the row grows) instead of being cut short. */
@@ -208,6 +218,8 @@ export default function ScheduleChart({
   // Placing an undated task or milestone: press in its row where it should start, drag to set its length.
   const [place, setPlace] = useState<{ id: string; a: string; b: string } | null>(null)
   const [panning, setPanning] = useState(false)
+  // Dragging the line between the names and the timeline: the width while dragging (saved when let go).
+  const [split, setSplit] = useState<number | null>(null)
   const pres = mode === 'presentation'
 
   const sorted = [...phases].sort((a, b) => a.sort_order - b.sort_order || a.start_date.localeCompare(b.start_date))
@@ -273,6 +285,7 @@ export default function ScheduleChart({
   const end = view ? view[1] : toISO(new Date(Date.UTC(lm.getUTCFullYear(), lm.getUTCMonth() + 1 + pad, 0)))
   const days = (parseISO(end).getTime() - parseISO(start).getTime()) / 86400000 + 1
 
+  const LABEL = clampLabel(split ?? labelW, W)
   const x0 = M + LABEL
   const cw = W - M - x0
   const dayW = cw / days
@@ -333,6 +346,11 @@ export default function ScheduleChart({
     setPlace({ id, a: d, b: d })
   }
   const onMove = (e: RPointerEvent) => {
+    if (split !== null) {
+      const w = clampLabel(toChartX(e.clientX) - M, W)
+      if (w !== split) setSplit(w)
+      return
+    }
     if (order) {
       const cy = toChartY(e.clientY)
       const moved = order.moved || Math.abs(cy - order.y0) > 4
@@ -365,6 +383,7 @@ export default function ScheduleChart({
     if (delta !== drag.delta || moved !== drag.moved) setDrag({ ...drag, delta, moved })
   }
   const endDrag = () => {
+    if (split !== null) { const w = split; setSplit(null); if (w !== clampLabel(labelW, W)) onLabelW?.(w); return }
     if (order) {
       const o = order
       setOrder(null)
@@ -655,7 +674,8 @@ export default function ScheduleChart({
       xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} width="100%"
       style={{ display: 'block', height: 'auto', userSelect: editable ? 'none' : undefined, touchAction: editable ? 'pan-y' : undefined }}
       fontFamily={C.font} role="img" aria-label={`${project.name} schedule`}
-      onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={() => { setDrag(null); setPlace(null); setOrder(null); pan.current = null; setPanning(false) }}
+      data-rows={`${axisTop} ${rowsBottom}`}
+      onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={() => { setSplit(null); setDrag(null); setPlace(null); setOrder(null); pan.current = null; setPanning(false) }}
       onWheel={onPan ? (e) => {
         // Sideways scrolling (trackpad swipe, Shift+wheel) moves through time in the zoomed views.
         const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0
@@ -706,7 +726,11 @@ export default function ScheduleChart({
               <rect x={M + (sub ? 14 : 0)} y={ry + 8} width={4} height={ROW_PHASE - 16} rx={2} fill={r.color} />
               {folding && r.kind === 'phase' && foldArrow(M + (sub ? 28 : 14) + 4, ry + ROW_PHASE / 2, fold!.phaseOpen(r.phase.id), C.band,
                 () => fold!.togglePhase(r.phase.id), fold!.phaseOpen(r.phase.id) ? `Close ${r.phase.name}: show only its milestones` : `Open ${r.phase.name}`)}
-              <text x={M + (sub ? 28 : 14) + (folding ? 14 : 0)} y={ry + 23} fontSize={sub ? 13 : 14} fontWeight={sub ? 500 : 600} fill={C.ink}>{clip(label, (sub ? 28 : 31) - (folding ? 2 : 0))}</text>
+              <text x={M + (sub ? 28 : 14) + (folding ? 14 : 0)} y={ry + 23} fontSize={sub ? 13 : 14} fontWeight={sub ? 500 : 600} fill={C.ink}>{(() => {
+                // Cut to the room left of its dates (the column can be narrowed).
+                const room = (x0 - 14) - (M + (sub ? 28 : 14) + (folding ? 14 : 0)) - (r.kind === 'phase' ? textWidth(`${shortDate(ps)} – ${shortDate(pe)}`, 11, C.font) + 12 : 0)
+                return clipTo(label, (q) => textWidth(q, sub ? 13 : 14, C.font) * (sub ? 1.03 : 1.06) <= room)
+              })()}</text>
               {r.kind === 'phase' && (
                 <text x={x0 - 14} y={ry + 23} fontSize={11} fill={C.muted} textAnchor="end">{`${shortDate(ps)} – ${shortDate(pe)}`}</text>
               )}
@@ -934,6 +958,23 @@ export default function ScheduleChart({
       })}
 
       {todayEl}
+
+      {/* On screen: drag the line between the names and the timeline to widen or narrow the names column. */}
+      {onLabelW && !setup && (
+        <g className={`label-split${split !== null ? ' on' : ''}`} data-split="1">
+          <title>Drag to widen or narrow the names column (exports use the same width). Double-click to reset.</title>
+          <rect x={x0 - 6} y={axisTop} width={10} height={rowsBottom - axisTop} fill="transparent" style={{ cursor: 'col-resize', touchAction: 'none' }}
+            onPointerDown={(e) => { if (e.button !== 0) return; e.stopPropagation(); inner.current?.setPointerCapture(e.pointerId); setSplit(LABEL) }}
+            onDoubleClick={(e) => { e.stopPropagation(); onLabelW(DEFAULT_LABEL) }} />
+          <line className="split-line" x1={x0 - 1} x2={x0 - 1} y1={axisTop} y2={rowsBottom} stroke={C.accent} strokeWidth={2} pointerEvents="none" />
+          {split !== null && (
+            <g pointerEvents="none">
+              <rect x={x0 - 44} y={rowsTop + 6} width={88} height={18} rx={9} fill={C.accent} />
+              <text x={x0} y={rowsTop + 19} fontSize={10.5} fontWeight={600} fill={C.onAccent} textAnchor="middle">{`Names ${Math.round((LABEL / DEFAULT_LABEL) * 100)}%`}</text>
+            </g>
+          )}
+        </g>
+      )}
 
       {!has && <text x={x0 + cw / 2} y={rowsTop + 40} fontSize={14} fill={C.muted} textAnchor="middle">Nothing to show yet.</text>}
 

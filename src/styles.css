@@ -2064,3 +2064,15 @@ tr.hidden-project td { opacity: 0.6; }
 /* View menu (Schedule, Board, Calendar): expand level, kind of work, display options */
 .view-pop .pm-item.check input[type='radio'] { accent-color: var(--accent); }
 .view-pop .pm-item.muted { opacity: 0.5; cursor: default; }
+
+/* The line between the names column and the timeline: drag to widen or narrow the names (screen and export preview). */
+.label-split .split-line { opacity: 0; transition: opacity .12s; }
+.label-split:hover .split-line, .label-split.on .split-line { opacity: .85; }
+.xp-draw { position: relative; }
+.xp-split { position: absolute; width: 14px; margin-left: -7px; cursor: col-resize; touch-action: none; z-index: 2; }
+.xp-split::after { content: ''; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px; background: var(--accent, #c4553a); opacity: .45; transition: opacity .12s; }
+.xp-split:hover::after, .xp-split.on::after { opacity: 1; }
+.xp-split-tag { position: absolute; top: 6px; left: 12px; white-space: nowrap; padding: 2px 8px; border-radius: 9px; font-size: 11px; font-weight: 600;
+  background: var(--accent, #c4553a); color: #fff; pointer-events: none; }
+.xp-split-hint { margin-top: -4px; }
+.xp-split-hint .btn { margin-left: 6px; padding: 1px 8px; font-size: 11.5px; }

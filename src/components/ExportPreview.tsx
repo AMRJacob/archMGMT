@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Modal from './Modal.tsx'
-import { EXPORT_W } from './ScheduleChart.tsx'
+import { DEFAULT_LABEL, EXPORT_W, chartX0 } from './ScheduleChart.tsx'
 import { EXPORT_BGS, EXPORT_PAGES, PAGE_MARGIN, pageOf, type ExportBg, type ExportFit, type ExportPage, type ExportRange } from '../lib/exportLook.ts'
 
 export interface ExportSettings { bg: ExportBg; page: ExportPage; fit: ExportFit; range: ExportRange }
@@ -15,10 +15,12 @@ export interface ExportPages {
 }
 
 /** The export drawing as an image URL (what the PNG and the preview are made from). */
-export function svgUrl(el: SVGSVGElement): { url: string; w: number; h: number } {
+export function svgUrl(el: SVGSVGElement): { url: string; w: number; h: number; rows: [number, number] } {
   const [, , w, h] = el.getAttribute('viewBox')!.split(' ').map(Number)
   const markup = new XMLSerializer().serializeToString(el)
-  return { url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup), w, h }
+  // Where the date header starts and the rows end (the names / timeline line runs between them).
+  const [a, b] = (el.getAttribute('data-rows') ?? `0 ${h}`).split(' ').map(Number)
+  return { url: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup), w, h, rows: [a, b] }
 }
 
 /**
@@ -52,10 +54,46 @@ export async function renderPng(el: SVGSVGElement, s: Pick<ExportSettings, 'page
 }
 
 /**
+ * The line between the names and the timeline, over a preview image: drag it to widen or narrow the names column.
+ * `drawW` is the drawing's width in chart units; the handle sits inside a box the same size as the shown drawing.
+ */
+function SplitHandle({ namesW, drawW, drawH, rows, onNamesW }: { namesW: number; drawW: number; drawH: number; rows: [number, number]; onNamesW: (w: number) => void }) {
+  const ref = useRef<HTMLSpanElement | null>(null)
+  const [on, setOn] = useState(false)
+  const frame = useRef(0)
+  const at = (clientX: number) => {
+    const box = ref.current?.parentElement?.getBoundingClientRect()
+    if (!box?.width) return null
+    return ((clientX - box.left) / box.width) * drawW - chartX0(0)
+  }
+  return (
+    <span ref={ref} className={`xp-split${on ? ' on' : ''}`} style={{ left: `${(chartX0(namesW) / drawW) * 100}%`, top: `${(rows[0] / drawH) * 100}%`, bottom: `${100 - (rows[1] / drawH) * 100}%` }}
+      title="Drag to widen or narrow the names column: long names wrap to fit and the timeline narrows to make room. Double-click to reset."
+      onDoubleClick={() => onNamesW(DEFAULT_LABEL)}
+      onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setOn(true) }}
+      onPointerMove={(e) => {
+        if (!on) return
+        const w = at(e.clientX)
+        if (w === null) return
+        cancelAnimationFrame(frame.current)
+        frame.current = requestAnimationFrame(() => onNamesW(w))
+      }}
+      onPointerUp={() => setOn(false)} onPointerCancel={() => setOn(false)}>
+      {on && <span className="xp-split-tag">Names {Math.round((namesW / DEFAULT_LABEL) * 100)}%</span>}
+    </span>
+  )
+}
+
+/**
  * Export: choose what to export (whole schedule, what's on screen, or the whole schedule over several pages at the
  * screen's zoom), paper, how tall schedules fit, and background; see the pages; then save a PDF or PNG.
  */
-export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, saving, customControls }: {
+export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, saving, customControls, namesW, onNamesW, wrapped }: {
+  /** The names column's width (chart units); dragging the line in the preview changes it. */
+  namesW: number
+  onNamesW: (w: number) => void
+  /** Whether long names wrap (on) or are cut short (off), as set in the View menu. */
+  wrapped: boolean
   /** The drawing to preview: the long strip when split into pages, otherwise the one export chart. */
   drawing: () => SVGSVGElement | null
   settings: ExportSettings
@@ -72,12 +110,12 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
   saving: boolean
 }) {
   const range: ExportRange = zoom ? settings.range : 'all'
-  const [img, setImg] = useState<{ url: string; w: number; h: number } | null>(null)
+  const [img, setImg] = useState<ReturnType<typeof svgUrl> | null>(null)
   // Re-read the drawing after every change (the hidden export charts re-render with the new settings first).
   useEffect(() => {
     const id = requestAnimationFrame(() => { const el = drawing(); setImg(el ? svgUrl(el) : null) })
     return () => cancelAnimationFrame(id)
-  }, [drawing, settings, bgColor, customControls, pages?.count, range])
+  }, [drawing, settings, bgColor, customControls, pages?.count, range, namesW, wrapped])
 
   const p = pageOf(settings.page)
   const set = (c: Partial<ExportSettings>) => onSettings({ ...settings, ...c })
@@ -149,12 +187,18 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
       </div>
       {customControls && <div className="xp-custom">{customControls}</div>}
       <p className="muted small">{summary}</p>
+      <p className="muted small xp-split-hint">
+        Drag the line between the names and the timeline to set the names column{namesW !== DEFAULT_LABEL ? ` (now ${Math.round((namesW / DEFAULT_LABEL) * 100)}% of the usual width)` : ''}:
+        {wrapped ? ' long names wrap to fit, rows grow or shrink, and the timeline narrows or widens to match. Use it to move where pages break.' : ' long names are cut short to fit (turn on “Wrap long names” in View to wrap them instead).'}
+        {namesW !== DEFAULT_LABEL && <> <button className="btn small-btn" onClick={() => onNamesW(DEFAULT_LABEL)}>Reset</button></>}
+      </p>
 
       {range === 'pages' ? (
         <div className="xp-pages xp-strip-scroll">
           {img && (
             <div className="xp-strip" style={{ width: `max(100%, ${across * 420}px)`, background: bgColor }}>
               <img src={img.url} alt="" />
+              <SplitHandle namesW={namesW} drawW={img.w} drawH={img.h} rows={img.rows} onNamesW={onNamesW} />
               {(pages?.breaks ?? []).map((bx) => (
                 <span key={bx} className="xp-break v" style={{ left: `${(bx / img.w) * 100}%` }} />
               ))}
@@ -175,9 +219,19 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
           {img && Array.from({ length: downPages }, (_, i) => (
             <div key={i} className="xp-paper" style={{ width: PW, height: PH, background: bgColor, padding: m }}>
               <div className="xp-inner" style={{ width: innerW, height: innerH }}>
-                {settings.fit === 'fit'
-                  ? <img src={img.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'center' }} />
-                  : <img src={img.url} alt="" style={{ width: innerW, height: drawH, marginTop: -i * innerH }} />}
+                {(() => {
+                  // The drawing as placed on the page (shrunk and centred, or full width and running on), with the handle on it.
+                  const k = Math.min(innerW / img.w, innerH / img.h)
+                  const box = settings.fit === 'fit'
+                    ? { width: img.w * k, height: img.h * k, margin: `${(innerH - img.h * k) / 2}px auto 0` }
+                    : { width: innerW, height: drawH, marginTop: -i * innerH }
+                  return (
+                    <div className="xp-draw" style={box}>
+                      <img src={img.url} alt="" style={{ width: '100%', height: '100%' }} />
+                      <SplitHandle namesW={namesW} drawW={img.w} drawH={img.h} rows={img.rows} onNamesW={onNamesW} />
+                    </div>
+                  )
+                })()}
               </div>
               {downPages > 1 && <span className="xp-num">{i + 1} / {downPages}</span>}
             </div>

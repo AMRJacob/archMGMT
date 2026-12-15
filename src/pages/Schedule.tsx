@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import BoardView, { type BoardGroup } from '../components/BoardView.tsx'
 import CalendarView from '../components/CalendarView.tsx'
-import ScheduleChart, { CHART_RIGHT, CHART_X0, EXPORT_W, type ChartMode, type ChartSeam, type ChartSpot } from '../components/ScheduleChart.tsx'
+import ScheduleChart, { CHART_RIGHT, DEFAULT_LABEL, EXPORT_W, chartX0, clampLabel, type ChartMode, type ChartSeam, type ChartSpot } from '../components/ScheduleChart.tsx'
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.tsx'
 import { kindUnder, moveTo } from '../lib/treeEdit.ts'
 import { isPresented, ruleMatch, rulesOf, togglePresented, type PresentationRules } from '../lib/presentation.ts'
@@ -106,6 +106,17 @@ export default function Schedule() {
   const previewDrawing = useCallback(() => (stripping ? stripSvg.current : exportSvgs.current[0] ?? null), [stripping])
   const xSettings: ExportSettings = { bg: xBg, page: xPage, fit: xFit, range: xRange }
   const setXSettings = (s: ExportSettings) => { setXBg(s.bg); setXPage(s.page); setXFit(s.fit); setXRange(s.range) }
+  // The names column's width on the timeline and in exports, kept for each project (drag the line beside the names).
+  const namesKey = `archmgmt.namesWidth.${project?.id ?? ''}`
+  const [namesWs, setNamesWs] = useState<Record<string, number>>({})
+  const namesW = namesWs[namesKey] ?? (() => {
+    try { const v = Number(localStorage.getItem(namesKey)); return v > 0 ? v : DEFAULT_LABEL } catch { return DEFAULT_LABEL }
+  })()
+  const setNamesW = (w: number) => {
+    const v = clampLabel(w)
+    setNamesWs((m) => ({ ...m, [namesKey]: v }))
+    try { if (v === DEFAULT_LABEL) localStorage.removeItem(namesKey); else localStorage.setItem(namesKey, String(v)) } catch { /* ignore */ }
+  }
   // The on-screen timeline draws at the card's real width, so text stays normal size on wide screens.
   const [chartW, setChartW] = useState<number | undefined>(undefined)
   const [stickyH, setStickyH] = useState(0)
@@ -469,12 +480,15 @@ export default function Schedule() {
   }
   const stripWin: [string, string] | undefined = pageWins.length ? [pageWins[0][0], pageWins[pageWins.length - 1][1]] : undefined
   // The strip is as wide as the pages' timelines laid end to end, so it has the same scale as a page.
-  const stripW = CHART_X0 + pageWins.length * (EXPORT_W - CHART_X0 - CHART_RIGHT) + CHART_RIGHT
+  // A wider names column leaves each page less room for its timeline, so the same span is drawn narrower.
+  const xNamesW = clampLabel(namesW)
+  const X0 = chartX0(xNamesW)
+  const stripW = X0 + pageWins.length * (EXPORT_W - X0 - CHART_RIGHT) + CHART_RIGHT
   const xPages: ExportPages | null = stripWin ? {
     count: pageWins.length, span: zoomLabel,
     breaks: pageWins.slice(1).map(([b]) => {
       const total = daysBetween(stripWin[0], stripWin[1]) + 1
-      return CHART_X0 + (daysBetween(stripWin[0], b) / total) * (stripW - CHART_X0 - CHART_RIGHT)
+      return X0 + (daysBetween(stripWin[0], b) / total) * (stripW - X0 - CHART_RIGHT)
     }),
   } : null
   // What the PDF prints: one chart, or one per page across.
@@ -626,7 +640,8 @@ export default function Schedule() {
               onReorder={(t, target, at) => { const c = moveTo(tree, real(t), real(target), at, target.phase_id); if (c.length) plan.patchMany(c) }}
               onAddAt={(ph, d) => void addHere(ph, d)}
               onSeam={(sm) => setSeam(sm)}
-              onContextAt={(sp) => setSpot(sp)} />
+              onContextAt={(sp) => setSpot(sp)}
+              labelW={namesW} onLabelW={setNamesW} />
             </div>
           </div>
         </>
@@ -686,7 +701,7 @@ export default function Schedule() {
         {printWins.map((win, i) => (
           <div key={win ? win[0] : 'all'} className="xp-print-page">
             <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
-              firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors}
+              firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors} labelW={xNamesW}
               window={win} dayMarks={dayMarks === 'on'} ticks={xRangeOn === 'pages' ? ticks : undefined}
               pageLabel={printWins.length > 1 ? `Page ${i + 1} of ${printWins.length}` : undefined} />
           </div>
@@ -696,13 +711,14 @@ export default function Schedule() {
       {xRangeOn === 'pages' && stripWin && (
         <div className="export-strip" aria-hidden="true">
           <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
-            firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW}
+            firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW} labelW={xNamesW}
             dayMarks={dayMarks === 'on'} ticks={ticks} />
         </div>
       )}
       {previewing && (
         <ExportPreview drawing={previewDrawing} settings={xSettings} zoom={months ? { label: zoomLabel, dates: viewDates } : null} pages={xPages}
-          customControls={xBg === 'custom' ? customControls : undefined} onSettings={setXSettings} bgColor={xColors.bg} saving={saving}
+          customControls={xBg === 'custom' ? customControls : undefined} onSettings={setXSettings}
+          namesW={xNamesW} onNamesW={setNamesW} wrapped={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} bgColor={xColors.bg} saving={saving}
           onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onPdf={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
       )}
 
