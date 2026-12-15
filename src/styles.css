@@ -2061,8 +2061,6 @@ tr.hidden-project td { opacity: 0.6; }
 .subphase-head .dot { width: 8px; height: 8px; border-radius: 50%; }
 .pm-sub { padding-left: 14px; }
 
-/* View menu (Schedule, Board, Calendar): open-to level, kind of work, row options */
-.view-pop .pm-item { justify-content: space-between; gap: 18px; }
-.view-pop .pm-item .pm-main { font-weight: 500; }
-.view-pop .pm-item:disabled { opacity: 0.45; cursor: default; }
-.view-pop .pm-note { padding: 2px 9px 4px; white-space: normal; max-width: 300px; }
+/* View menu (Schedule, Board, Calendar): expand level, kind of work, display options */
+.view-pop .pm-item.check input[type='radio'] { accent-color: var(--accent); }
+.view-pop .pm-item.muted { opacity: 0.5; cursor: default; }

@@ -80,21 +80,40 @@ function clip(s: string, max: number) {
   return s.length > max ? s.slice(0, max - 1) + '…' : s
 }
 
-/** Words onto lines of at most `max` characters (a long word is cut), at most `most` lines (the last ends in …). */
-function wrapWords(s: string, max: number, most: number): string[] {
+/** How wide a piece of text draws, in px (measured on a canvas in the chart's font; estimated without one). */
+let measurer: CanvasRenderingContext2D | null | undefined
+function textWidth(text: string, size: number, font: string, italic = false): number {
+  if (measurer === undefined) {
+    try { measurer = document.createElement('canvas').getContext('2d') } catch { measurer = null }
+  }
+  if (!measurer) return text.length * size * 0.52
+  measurer.font = `${italic ? 'italic ' : ''}${size}px ${font}`
+  return measurer.measureText(text).width
+}
+
+/** Cut text to fit, ending in "…". */
+function clipTo(text: string, fits: (s: string) => boolean): string {
+  if (fits(text)) return text
+  let t = text
+  while (t.length > 1 && !fits(`${t}…`)) t = t.slice(0, -1)
+  return `${t.trimEnd()}…`
+}
+
+/** Words onto lines that fit (a word too long for a line is cut), at most `most` lines (the last ends in "…"). */
+function wrapWords(text: string, fits: (s: string) => boolean, most: number): string[] {
   const lines: string[] = []
   let cur = ''
-  for (const w of s.split(/\s+/).filter(Boolean)) {
+  for (const w of text.split(/\s+/).filter(Boolean)) {
     const next = cur ? `${cur} ${w}` : w
-    if (next.length <= max) { cur = next; continue }
+    if (fits(next)) { cur = next; continue }
     if (cur) lines.push(cur)
-    cur = w.length > max ? clip(w, max) : w
+    cur = fits(w) ? w : clipTo(w, fits)
   }
   if (cur) lines.push(cur)
   if (lines.length <= most) return lines.length ? lines : ['']
   // Too long: the last line carries on with the rest and is cut short with "…".
   const kept = lines.slice(0, most)
-  kept[most - 1] = clip(lines.slice(most - 1).join(' '), max)
+  kept[most - 1] = clipTo(lines.slice(most - 1).join(' '), fits)
   return kept
 }
 
@@ -443,17 +462,28 @@ export default function ScheduleChart({
   const depthOf = (t: Task) => Math.min(4, (t as ShownTask)._depth ?? 0)
   const nameOf = (t: Task) => `${(t.kind === 'sheet' || t.kind === 'section') && t.sheet_number ? `${t.sheet_number}  ` : ''}${t.title}`
   const wrapping = wrap
+  /** What shows at the right of the name column: who's on it (working view) or its dates (presentation). */
+  const rightOf = (task: Task, ts: string | null, te: string | null) => pres
+    ? (task.is_milestone ? (te ? formatDate(te) : '') : ts && te ? range(ts, te) : '')
+    : whoLabel(task, people)
+  /** The room a task's name and notes have: from where its name starts to the text at the right of the column. */
+  const roomFor = (t: Task) => {
+    const r = rightOf(t, t.start_date ?? t.due_date, t.due_date ?? t.start_date)
+    return (x0 - 14) - (M + 30 + depthOf(t) * 14) - (r ? textWidth(r, 11, C.font) + 12 : 0) - 4
+  }
   const names = rows.map((r) => {
     if (r.kind !== 'task') return []
-    const max = (pres ? 34 : 38) - depthOf(r.task) * 2
-    return wrapping ? wrapWords(nameOf(r.task), max, 6) : [clip(nameOf(r.task), max)]
+    const room = roomFor(r.task)
+    const fits = (x: string) => textWidth(x, 12.5, C.font) <= room
+    return wrapping ? wrapWords(nameOf(r.task), fits, 6) : [clipTo(nameOf(r.task), fits)]
   })
-  // Notes under the name: each paragraph wrapped a little wider (smaller type), three lines at most.
+  // Notes under the name, in smaller type across the same room, three lines at most.
   const noteLines = rows.map((r) => {
     if (!notes || r.kind !== 'task' || !r.task.notes?.trim()) return []
-    const max = (pres ? 40 : 44) - depthOf(r.task) * 2
-    const all = r.task.notes.trim().split(/\n+/).flatMap((para) => wrapWords(para, max, 3))
-    return all.length > 3 ? [...all.slice(0, 2), clip(all.slice(2).join(' '), max)] : all
+    const room = roomFor(r.task)
+    const fits = (x: string) => textWidth(x, 11, C.font, true) <= room
+    const all = r.task.notes.trim().split(/\n+/).flatMap((para) => wrapWords(para, fits, 3))
+    return all.length > 3 ? [...all.slice(0, 2), clipTo(all.slice(2).join(' '), fits)] : all
   })
   /** The name block's height: the bar and dates line up with it, the notes sit below. */
   const nameH = rows.map((r, i) => r.kind === 'task' ? ROW_TASK + (names[i].length - 1) * LINE_H : 0)
@@ -724,9 +754,7 @@ export default function ScheduleChart({
         const [ts, te] = taskDates(task)
         const lines = names[i]
         const tx = M + 30 + depthOf(task) * 14
-        const right = pres
-          ? (task.is_milestone ? (te ? formatDate(te) : '') : ts && te ? range(ts, te) : '')
-          : whoLabel(task, people)
+        const right = rightOf(task, ts, te)
         return (
           <g key={i} opacity={task.status === 'done' && !pres ? 0.55 : 1}>
             {/* Working view: a very light line under each task, across the whole chart, to follow the row. */}

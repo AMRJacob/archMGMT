@@ -196,40 +196,40 @@ export default function Schedule() {
   // In presentation view neither control ever applies, so they're left out; elsewhere they're greyed out when idle.
   const workLabels: [WorkFilter, string, string][] = [
     ['all', 'All work', 'Tasks, sheets and specs'],
-    ['tasks', 'Tasks', 'General tasks only'],
-    ['sheets', 'Sheets', 'Drawing sheets only'],
-    ['manual', 'Specs', 'Project manual sections only'],
+    ['tasks', 'Tasks only', 'General tasks'],
+    ['sheets', 'Sheets only', 'Drawing sheets'],
+    ['manual', 'Specs only', 'Project manual sections'],
   ]
   const levelName = DETAIL_LEVELS.find((l) => l.value === level)?.label ?? ''
   const workName = workLabels.find(([w]) => w === work)?.[1] ?? ''
   const rowsHere = view === 'timeline' && mode === 'working' && !phone
-  // One menu for what the views show: how far everything is opened, which kind of work, and (working timeline)
+  // One menu for what the views show: how far everything is expanded, which kind of work, and (working timeline)
   // how rows look. Milestones always show. In the presentation view its own Show rules apply instead.
   const levelControl = levelOff ? null : (
-    <Pop className="filter-pop view-pop" align="right" title="What to show, and how far to open it"
-      label={<span className="filter-chip on">View: {levelName}{work !== 'all' && !workOff ? ` · ${workName}` : ''} ▾</span>}>
+    <Pop className="filter-pop view-pop" align="right" title="What to show, how far to expand it, and how rows look"
+      label={<span className="filter-chip on">View: {levelName}{work !== 'all' && !workOff ? `, ${workName.toLowerCase()}` : ''} ▾</span>}>
       {() => (
         <>
-          <div className="pm-label">Open to</div>
+          <div className="pm-label" title="Expands or collapses everything to this level; the arrows on the timeline then open or close one at a time">Expand</div>
           {DETAIL_LEVELS.map((l) => (
-            <button key={l.value} className={`pm-item${level === l.value ? ' on' : ''}`} title={l.hint}
-              onClick={() => { setLevelStr(String(l.value) as '0' | '1' | '2'); setFolds({ pid: project.id, open: {} }) }}>
-              <span className="pm-main">{l.label}</span><span className="muted small">{l.hint}</span>
-            </button>
+            <label key={l.value} className="pm-item check" title={l.hint}>
+              <input type="radio" name="view-expand" checked={level === l.value}
+                onChange={() => { setLevelStr(String(l.value) as '0' | '1' | '2'); setFolds({ pid: project.id, open: {} }) }} />
+              {l.label}
+            </label>
           ))}
-          {view === 'timeline' && <div className="muted small pm-note">The arrows on the timeline then open or close one at a time.</div>}
           <div className="pm-sep" />
-          <div className="pm-label" title={workWhy}>Work</div>
+          <div className="pm-label" title={workOff ? workWhy : 'Milestones always show'}>Show</div>
           {workLabels.map(([w, label, hint]) => (
-            <button key={w} className={`pm-item${work === w ? ' on' : ''}`} disabled={workOff} title={workOff ? workWhy : hint}
-              onClick={() => setWork(w)}>
-              <span className="pm-main">{label}</span><span className="muted small">{hint}</span>
-            </button>
+            <label key={w} className={`pm-item check${workOff ? ' muted' : ''}`} title={workOff ? workWhy : hint}>
+              <input type="radio" name="view-work" checked={work === w} disabled={workOff} onChange={() => setWork(w)} />
+              {label}
+            </label>
           ))}
           {rowsHere && (
             <>
               <div className="pm-sep" />
-              <div className="pm-label">Rows</div>
+              <div className="pm-label">Display</div>
               <label className="pm-item check" title="Long task names wrap onto more lines so they can be read in full. Just for you.">
                 <input type="checkbox" checked={wrapStr === 'on'} onChange={(e) => setWrapStr(e.target.checked ? 'on' : 'off')} />
                 Wrap long names

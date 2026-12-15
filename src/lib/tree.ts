@@ -155,8 +155,8 @@ export type DetailLevel = 0 | 1 | 2 // 0 phases (and milestones), 1 top level, 2
  * Project Manual: spec section → task → subtask). Subtasks are tick-box lines and never show on the schedule.
  */
 export const DETAIL_LEVELS: { value: DetailLevel; label: string; hint: string }[] = [
-  { value: 0, label: 'Phases', hint: 'Phases and their milestones' },
-  { value: 1, label: 'Main items', hint: 'Adds tasks, sheets and spec sections' },
+  { value: 0, label: 'Phases only', hint: 'Phases and their milestones' },
+  { value: 1, label: 'Phases + main items', hint: 'Adds tasks, sheets and spec sections' },
   { value: 2, label: 'Everything', hint: 'Adds what’s inside sheets, sections and tasks' },
 ]
 
