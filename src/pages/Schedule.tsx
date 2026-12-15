@@ -1,9 +1,9 @@
 import { plainText } from '../lib/richText.ts'
-import { useCallback, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import BoardView, { type BoardGroup } from '../components/BoardView.tsx'
 import CalendarView from '../components/CalendarView.tsx'
-import ScheduleChart, { CHART_RIGHT, DEFAULT_LABEL, EXPORT_W, chartX0, clampLabel, type ChartMode, type ChartSeam, type ChartSpot } from '../components/ScheduleChart.tsx'
+import ScheduleChart, { CHART_RIGHT, DEFAULT_BORDER, DEFAULT_LABEL, EXPORT_W, MAX_BORDER, MIN_BORDER, chartX0, clampLabel, drawingWidth, type ChartMode, type ChartSeam, type ChartSpot } from '../components/ScheduleChart.tsx'
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.tsx'
 import { kindUnder, moveTo } from '../lib/treeEdit.ts'
 import { isPresented, ruleMatch, rulesOf, togglePresented, type PresentationRules } from '../lib/presentation.ts'
@@ -106,6 +106,13 @@ export default function Schedule() {
   // Page margins (inches), set by dragging them in the export preview.
   const [xMarginsStr, setXMarginsStr] = useSaved<string>('archmgmt.exportMargins', '')
   const xMargins = clampMargins(parseMargins(xMarginsStr), pageOf(xPage))
+  // The blank border round the exported chart (chart units), for small trims to fit a row on a page.
+  const [xBorderStr, setXBorderStr] = useSaved<string>('archmgmt.exportBorder', String(DEFAULT_BORDER))
+  const xBorder = Math.max(MIN_BORDER, Math.min(MAX_BORDER, Number(xBorderStr) || DEFAULT_BORDER))
+  // Continuing onto more pages: one page's height in chart units, so no row is split between pages.
+  const xPageH = xFit === 'width'
+    ? ((pageOf(xPage).h - xMargins.t - xMargins.b) / (pageOf(xPage).w - xMargins.l - xMargins.r)) * drawingWidth(EXPORT_W, xBorder)
+    : undefined
   const stripping = xRange === 'pages' && zoom !== 'all'
   const previewDrawing = useCallback(() => (stripping ? stripSvg.current : exportSvgs.current[0] ?? null), [stripping])
   const xSettings: ExportSettings = { bg: xBg, page: xPage, fit: xFit, range: xRange, margins: xMargins }
@@ -702,27 +709,31 @@ export default function Schedule() {
       {/* One printed page per chart (several when split into pages at the zoom); each repeats the title and names. */}
       <div className={`print-area export-only sched-export${xFit === 'fit' ? ' fit' : ''}`} aria-hidden="true"
         style={{ '--pbg': xColors.bg, '--ph': `${pageOf(xPage).h}in`, '--pm': `${xMargins.t}in ${xMargins.r}in ${xMargins.b}in ${xMargins.l}in` } as CSSProperties}>
-        {printWins.map((win, i) => (
-          <div key={win ? win[0] : 'all'} className="xp-print-page">
+        {printWins.map((win, i) => {
+          const chart = (
             <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
-              firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors} labelW={xNamesW}
+              firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors} labelW={xNamesW} border={xBorder} pageH={xPageH} sliced={Boolean(xPageH)}
               window={win} dayMarks={dayMarks === 'on'} ticks={xRangeOn === 'pages' ? ticks : undefined}
               pageLabel={printWins.length > 1 ? `Page ${i + 1} of ${printWins.length}` : undefined} />
-          </div>
-        ))}
+          )
+          // Continuing onto more pages, the chart prints as its own pages (cut between rows); otherwise one page.
+          return xPageH
+            ? <Fragment key={win ? win[0] : 'all'}>{chart}</Fragment>
+            : <div key={win ? win[0] : 'all'} className="xp-print-page">{chart}</div>
+        })}
       </div>
       {/* The whole schedule at the zoom as one long drawing: the split-into-pages preview and PNG. Never printed. */}
       {xRangeOn === 'pages' && stripWin && (
         <div className="export-strip" aria-hidden="true">
           <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
-            firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW} labelW={xNamesW}
+            firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW} labelW={xNamesW} border={xBorder} pageH={xPageH}
             dayMarks={dayMarks === 'on'} ticks={ticks} />
         </div>
       )}
       {previewing && (
         <ExportPreview drawing={previewDrawing} settings={xSettings} zoom={months ? { label: zoomLabel, dates: viewDates } : null} pages={xPages}
           customControls={xBg === 'custom' ? customControls : undefined} onSettings={setXSettings}
-          namesW={xNamesW} onNamesW={setNamesW} wrapped={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} bgColor={xColors.bg} saving={saving}
+          namesW={xNamesW} onNamesW={setNamesW} border={xBorder} onBorder={(b) => setXBorderStr(String(b))} wrapped={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} bgColor={xColors.bg} saving={saving}
           onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onPdf={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
       )}
 

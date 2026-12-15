@@ -1249,6 +1249,9 @@ body.resizing-page { cursor: col-resize; user-select: none; }
   .sched-export .xp-print-page + .xp-print-page { break-before: page; }
   .sched-export.fit .xp-print-page { height: calc(var(--ph) - 0.02in); overflow: hidden; break-inside: avoid; }
   .sched-export.fit .xp-print-page svg { width: 100%; height: 100%; }
+  /* Continuing onto more pages: the chart's page slices print, one per page, never splitting a row. */
+  .sched-export .xp-full { display: none !important; }
+  .sched-export .xp-slice-page { height: calc(var(--ph) - 0.02in); overflow: hidden; break-inside: avoid; }
 }
 .export-strip { display: none !important; }
 .xp-controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; margin-bottom: 8px; }
@@ -2118,3 +2121,6 @@ tr.hidden-project td { opacity: 0.6; }
 .xp-margin-fields input { width: 58px; padding: 4px 6px; font-size: 13px; font-weight: 400; color: var(--ink); }
 .xp-controls .xp-margin-fields label { flex-direction: row; align-items: center; gap: 3px; }
 .xp-controls .xp-margin-fields input.field { width: 60px; flex: none; }
+.xp-border-row { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; }
+.xp-border-row input[type=range] { width: 130px; }
+.xp-border-val { min-width: 42px; font-weight: 500; color: var(--ink); font-size: 12.5px; }

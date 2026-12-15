@@ -30,6 +30,13 @@ export const clampLabel = (w: number, drawingW = EXPORT_W) => Math.round(Math.ma
 /** Where the timeline starts across the drawing (outer margin + names column), and the right margin, in chart units. */
 export const chartX0 = (labelW = DEFAULT_LABEL) => M + labelW
 export const CHART_RIGHT = M
+/** The blank border round an exported chart, in chart units: usual, least and most. */
+export const DEFAULT_BORDER = M
+export const MIN_BORDER = 6
+export const MAX_BORDER = 80
+/** How far the drawing is cropped (or, negative, widened) on each side for a border, and its width then. */
+export const borderCut = (border = DEFAULT_BORDER) => M - Math.max(MIN_BORDER, Math.min(MAX_BORDER, border))
+export const drawingWidth = (w: number, border = DEFAULT_BORDER) => w - 2 * borderCut(border)
 const HEADER_FULL = 128
 const HEADER_BARE = 12
 const AXIS = 48
@@ -123,7 +130,17 @@ export default function ScheduleChart({
   project, phases, tasks, people, mode, firmName, svgRef, editable = false,
   onMovePhase, onMoveTask, onOpenTask, onPan, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
   ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false, labelW = DEFAULT_LABEL, onLabelW,
+  border = DEFAULT_BORDER, pageH, sliced = false,
 }: {
+  /** Printing with pageH: also draw one page-sized slice of the chart per page (class xp-print-page), for the print. */
+  sliced?: boolean
+  /** Exports: the blank border round the chart, in chart units (the drawing is cropped or widened round the same chart). */
+  border?: number
+  /**
+   * Exports that continue onto more pages: the height of one printed page, in chart units of the (cropped) drawing.
+   * No row is split between pages: a row that wouldn't fit is moved to the next page, where the date header repeats.
+   */
+  pageH?: number
   /** Width of the names column, in chart units (the timeline takes the rest, so it narrows as this widens). */
   labelW?: number
   /** On screen: the line between the names and the timeline can be dragged; called with the new width when let go. */
@@ -503,11 +520,37 @@ export default function ScheduleChart({
     }
   }
   const folding = Boolean(fold && editable && !pres && !setup)
+  // The border: the drawing is cropped (or widened) round the same chart. Above and below, a little less is taken off,
+  // so the title and the legend are never cut.
+  const cut = borderCut(border)
+  const viewX = cut, viewW = W - 2 * cut
+  const viewY = Math.min(cut, 30), cutBottom = Math.min(cut, 22)
+  // Continuing onto more pages: rows don't straddle a page break. One that would is moved to the next page, which
+  // starts with a copy of the date header; the space left at the bottom of the page is left blank.
+  const pageAt = (yy: number) => (pageH ? Math.floor((yy - viewY) / pageH) : 0)
+  const headH = rowsTop - axisTop
+  const pageTops: number[] = [] // where each continued page starts (its date header goes here)
   const rowY: number[] = []
   let y = rowsTop
-  rows.forEach((_, i) => { rowY.push(y); y += rowH[i] })
+  const fitOnPage = (h: number) => {
+    if (!pageH || h > pageH - headH) return
+    const p = pageAt(y)
+    const limit = viewY + (p + 1) * pageH - 1.5 // a little slack for rounding in the print
+    if (y + h > limit) { const top = viewY + (p + 1) * pageH; pageTops.push(top); y = top + headH }
+  }
+  rows.forEach((_, i) => { fitOnPage(rowH[i]); rowY.push(y); y += rowH[i] })
   const rowsBottom = y
-  const H = rowsBottom + FOOTER
+  // The legend and footer stay together too (no date header above them on a new page).
+  let footY = rowsBottom
+  if (pageH && pageAt(rowsBottom) !== pageAt(rowsBottom + FOOTER - cutBottom - 1)) footY = viewY + (pageAt(rowsBottom) + 1) * pageH
+  const H = footY + FOOTER
+  /** The page break above each continued page: from the last row on the page before to the top of the next page. */
+  const gaps = pageTops.map((top) => {
+    let last = rowsTop
+    for (let k = 0; k < rowY.length; k++) if (rowY[k] < top) last = Math.max(last, rowY[k] + rowH[k])
+    return { from: last, top }
+  })
+  if (footY !== rowsBottom) gaps.push({ from: rowsBottom, top: footY })
 
   const t = today()
   const showToday = has && t >= start && t <= end
@@ -651,33 +694,13 @@ export default function ScheduleChart({
     </div>
   )
 
-  return (
+  // The drawing itself, shared by the chart and (printing a schedule that continues) each page's slice of it.
+  // (Each copy gets its own clip ids: a clip inside the hidden whole drawing wouldn't apply to a page's copy.)
+  const body = (sfx = '') => {
+    const cid = clipId + sfx
+    return (
     <>
-    {stickyAxis}
-    <svg
-      ref={(el) => { inner.current = el; svgRef?.(el) }}
-      xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} width="100%"
-      style={{ display: 'block', height: 'auto', userSelect: editable ? 'none' : undefined, touchAction: editable ? 'pan-y' : undefined }}
-      fontFamily={C.font} role="img" aria-label={`${project.name} schedule`}
-      data-rows={`${axisTop} ${rowsBottom}`}
-      onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={() => { setSplit(null); setDrag(null); setPlace(null); setOrder(null); pan.current = null; setPanning(false) }}
-      onWheel={onPan ? (e) => {
-        // Sideways scrolling (trackpad swipe, Shift+wheel) moves through time in the zoomed views.
-        const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0
-        if (!dx) return
-        wheelAcc.current += dx
-        const pxPerDay = Math.max(4, dayW * ((inner.current?.getBoundingClientRect().width ?? W) / W))
-        const days = Math.trunc(wheelAcc.current / pxPerDay)
-        if (days) { wheelAcc.current -= days * pxPerDay; onPan(days) }
-      } : undefined}
-      onContextMenu={onContextAt && !setup ? (e) => { e.preventDefault(); e.stopPropagation(); onContextAt(spotAt(e.clientX, e.clientY)) } : undefined}
-      onDoubleClick={onAddAt && !setup ? (e) => {
-        if (!(e.target as Element).closest('[data-pan]')) return
-        const spot = spotAt(e.clientX, e.clientY)
-        if (spot.phase) onAddAt(spot.phase, spot.date)
-      } : undefined}
-    >
-      <rect x={0} y={0} width={W} height={H} fill={C.bg} />
+      <rect x={-W} y={-W} width={3 * W} height={H + 2 * W} fill={C.bg} />
 
       {/* Header */}
       {showHeader && <>
@@ -693,7 +716,7 @@ export default function ScheduleChart({
       {(has || pageLabel) && <text x={W - M} y={106} fontSize={14} fill={C.muted} textAnchor="end">{[pageLabel, has ? range(first, last) : null].filter(Boolean).join('  ·  ')}</text>}
       <line x1={M} x2={W - M} y1={HEADER - 8} y2={HEADER - 8} stroke={C.ink} strokeWidth={1.2} />
       </>}
-      <defs><clipPath id={clipId}><rect x={x0} y={0} width={cw} height={100000} /></clipPath></defs>
+      <defs><clipPath id={cid}><rect x={x0} y={0} width={cw} height={100000} /></clipPath></defs>
 
       {axisEl}
 
@@ -726,10 +749,19 @@ export default function ScheduleChart({
           // An outline round the zone across the whole schedule (no fill), with a little gap between zones, and the heading.
           const zc = r.zone === 'sheets' ? ZONE_SHEETS : r.zone === 'manual' ? ZONE_MANUAL : ZONE_GENERAL
           const zl = r.zone === 'sheets' ? 'SHEETS' : r.zone === 'manual' ? 'PROJECT MANUAL' : 'GENERAL TASKS'
-          const h = ROW_ZONE + rowH.slice(i + 1, i + 1 + r.rows).reduce((a, b) => a + b, 0)
+          // Its outline, in a piece on each page it reaches (rows moved to a new page start a new piece).
+          const pieces: [number, number][] = []
+          for (let k = i; k <= i + r.rows && k < rows.length; k++) {
+            const top = rowY[k], bot = rowY[k] + rowH[k]
+            const lastP = pieces[pieces.length - 1]
+            if (lastP && Math.abs(lastP[1] - top) < 0.5) lastP[1] = bot
+            else pieces.push([top, bot])
+          }
           return (
             <g key={i} pointerEvents="none">
-              <rect x={M} y={ry + 3} width={W - 2 * M} height={h - 6} rx={4} fill="none" stroke={zc} strokeOpacity={0.3} />
+              {pieces.map(([a, b], k) => (
+                <rect key={k} x={M} y={a + (k ? 0 : 3)} width={W - 2 * M} height={b - a - (k ? 3 : 6)} rx={4} fill="none" stroke={zc} strokeOpacity={0.3} />
+              ))}
               {/* The zone's title: a muted band across the whole chart, lettered in a deeper shade of the same colour. */}
               <path d={`M${M} ${ry + 7} a4 4 0 0 1 4 -4 H${W - M - 4} a4 4 0 0 1 4 4 V${ry + ROW_ZONE - 1} H${M} Z`} fill={mixHex(zc, C.bg, 0.72)} />
               <text x={M + 30} y={ry + 15} fontSize={9.5} fontWeight={700} letterSpacing={1.1} fill={mixHex(zc, C.ink, 0.45)}>{zl}</text>
@@ -818,7 +850,7 @@ export default function ScheduleChart({
         <rect x={x0} y={axisTop} width={cw} height={rowsBottom - axisTop} fill="transparent"
           style={{ cursor: panning ? 'grabbing' : 'grab' }} data-pan="1" onPointerDown={startPan} />
       )}
-      <g clipPath={view ? `url(#${clipId})` : undefined}>
+      <g clipPath={view ? `url(#${cid})` : undefined}>
       {rows.map((r, i) => {
         const ry = rowY[i]
         if (r.kind === 'phase') {
@@ -956,6 +988,23 @@ export default function ScheduleChart({
 
       {todayEl}
 
+      {/* Page breaks (exports continuing onto more pages): blank below the last row on a page, and the date header again
+          at the top of the next. */}
+      {gaps.map((g, k) => (
+        <g key={`gap${k}`} pointerEvents="none">
+          <rect x={-W} y={g.from} width={3 * W} height={g.top - g.from} fill={C.bg} />
+          {g.from > rowsTop && <line x1={M} x2={W - M} y1={g.from} y2={g.from} stroke={C.lineStrong} />}
+          {pageTops.includes(g.top) && (
+            <>
+              <rect x={-W} y={g.top} width={3 * W} height={headH} fill={C.bg} />
+              <clipPath id={`${cid}-h${k}`}><rect x={0} y={g.top} width={W} height={headH} /></clipPath>
+              <g clipPath={`url(#${cid}-h${k})`}><g transform={`translate(0 ${g.top - axisTop})`}>{axisEl}{todayEl}</g></g>
+              <line x1={M} x2={W - M} y1={g.top + headH} y2={g.top + headH} stroke={C.lineStrong} />
+            </>
+          )}
+        </g>
+      ))}
+
       {/* On screen: drag the line between the names and the timeline to widen or narrow the names column. */}
       {onLabelW && !setup && (
         <g className={`label-split${split !== null ? ' on' : ''}`} data-split="1">
@@ -976,7 +1025,7 @@ export default function ScheduleChart({
       {!has && <text x={x0 + cw / 2} y={rowsTop + 40} fontSize={14} fill={C.muted} textAnchor="middle">Nothing to show yet.</text>}
 
       {/* Legend and footer */}
-      <g transform={`translate(${M}, ${rowsBottom + 34})`} fontSize={11} fill={C.muted}>
+      <g transform={`translate(${M}, ${footY + 34})`} fontSize={11} fill={C.muted}>
         <rect x={0} y={-9} width={26} height={12} rx={3} fill={palette[Math.min(2, palette.length - 1)]} />
         <text x={34} y={1}>Phase</text>
         <rect x={86} y={-6} width={26} height={7} rx={2} fill={palette[Math.min(2, palette.length - 1)]} opacity={0.6} />
@@ -993,7 +1042,50 @@ export default function ScheduleChart({
           {pres ? '' : 'Working schedule. Initials show who is assigned.'}
         </text>
       </g>
+    </>
+    )
+  }
+  // Printing a schedule that continues onto more pages: one page each, cut between rows (a drawing can't be split
+  // across printed pages by the browser). The whole drawing stays for the preview and PNG.
+  const drawH = H - cutBottom - viewY
+  const slices = sliced && pageH ? Array.from({ length: Math.max(1, Math.ceil(drawH / pageH - 0.001)) }, (_, k) => [viewY + k * pageH, Math.min(pageH, drawH - k * pageH)] as const) : null
+
+  return (
+    <>
+    {stickyAxis}
+    <svg
+      ref={(el) => { inner.current = el; svgRef?.(el) }}
+      className={slices ? 'xp-full' : undefined}
+      xmlns="http://www.w3.org/2000/svg" viewBox={`${viewX} ${viewY} ${viewW} ${H - cutBottom - viewY}`} width="100%"
+      style={{ display: 'block', height: 'auto', userSelect: editable ? 'none' : undefined, touchAction: editable ? 'pan-y' : undefined }}
+      fontFamily={C.font} role="img" aria-label={`${project.name} schedule`}
+      data-rows={`${axisTop} ${rowsBottom}`} data-page={pageH ?? ''}
+      onPointerMove={onMove} onPointerUp={endDrag} onPointerCancel={() => { setSplit(null); setDrag(null); setPlace(null); setOrder(null); pan.current = null; setPanning(false) }}
+      onWheel={onPan ? (e) => {
+        // Sideways scrolling (trackpad swipe, Shift+wheel) moves through time in the zoomed views.
+        const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0
+        if (!dx) return
+        wheelAcc.current += dx
+        const pxPerDay = Math.max(4, dayW * ((inner.current?.getBoundingClientRect().width ?? W) / W))
+        const days = Math.trunc(wheelAcc.current / pxPerDay)
+        if (days) { wheelAcc.current -= days * pxPerDay; onPan(days) }
+      } : undefined}
+      onContextMenu={onContextAt && !setup ? (e) => { e.preventDefault(); e.stopPropagation(); onContextAt(spotAt(e.clientX, e.clientY)) } : undefined}
+      onDoubleClick={onAddAt && !setup ? (e) => {
+        if (!(e.target as Element).closest('[data-pan]')) return
+        const spot = spotAt(e.clientX, e.clientY)
+        if (spot.phase) onAddAt(spot.phase, spot.date)
+      } : undefined}
+    >
+      {body()}
     </svg>
+    {slices?.map(([top, h], k) => (
+      <div key={`slice${k}`} className="xp-print-page xp-slice-page">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox={`${viewX} ${top} ${viewW} ${h}`} width="100%" style={{ display: 'block', height: 'auto' }} fontFamily={C.font}>
+          {body(`-p${k}`)}
+        </svg>
+      </div>
+    ))}
     </>
   )
 }
