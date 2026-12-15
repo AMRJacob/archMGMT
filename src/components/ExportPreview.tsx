@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import Modal from './Modal.tsx'
 import { DEFAULT_LABEL, EXPORT_W, chartX0 } from './ScheduleChart.tsx'
-import { EXPORT_BGS, EXPORT_PAGES, PAGE_MARGIN, pageOf, type ExportBg, type ExportFit, type ExportPage, type ExportRange } from '../lib/exportLook.ts'
+import { clampMargins, DEFAULT_MARGINS, EXPORT_BGS, EXPORT_PAGES, MIN_MARGIN, pageOf, type ExportBg, type ExportFit, type ExportPage, type ExportRange, type Margins } from '../lib/exportLook.ts'
 
-export interface ExportSettings { bg: ExportBg; page: ExportPage; fit: ExportFit; range: ExportRange }
+export interface ExportSettings { bg: ExportBg; page: ExportPage; fit: ExportFit; range: ExportRange; margins: Margins }
 
 /** The whole schedule split into pages at the screen's zoom: how many pages across, and where they break. */
 export interface ExportPages {
@@ -27,7 +27,7 @@ export function svgUrl(el: SVGSVGElement): { url: string; w: number; h: number; 
  * The PNG: the drawing alone at up to 2× (fit to width), or the whole page (paper proportions, margin, background
  * colour) with the drawing scaled to fit on it.
  */
-export async function renderPng(el: SVGSVGElement, s: Pick<ExportSettings, 'page' | 'fit'>, bgColor: string): Promise<Blob> {
+export async function renderPng(el: SVGSVGElement, s: Pick<ExportSettings, 'page' | 'fit' | 'margins'>, bgColor: string): Promise<Blob> {
   const { url, w, h } = svgUrl(el)
   const img = new Image()
   await new Promise<void>((ok, fail) => { img.onload = () => ok(); img.onerror = () => fail(new Error('Could not draw the schedule')); img.src = url })
@@ -38,9 +38,10 @@ export async function renderPng(el: SVGSVGElement, s: Pick<ExportSettings, 'page
     const dpi = 200
     canvas.width = Math.round(p.w * dpi); canvas.height = Math.round(p.h * dpi)
     ctx.fillStyle = bgColor; ctx.fillRect(0, 0, canvas.width, canvas.height)
-    const m = PAGE_MARGIN * dpi
-    const k = Math.min((canvas.width - 2 * m) / w, (canvas.height - 2 * m) / h)
-    ctx.drawImage(img, (canvas.width - w * k) / 2, (canvas.height - h * k) / 2, w * k, h * k)
+    const m = clampMargins(s.margins, p)
+    const iw = canvas.width - (m.l + m.r) * dpi, ih = canvas.height - (m.t + m.b) * dpi
+    const k = Math.min(iw / w, ih / h)
+    ctx.drawImage(img, m.l * dpi + (iw - w * k) / 2, m.t * dpi + (ih - h * k) / 2, w * k, h * k)
   } else {
     // A long strip (the whole schedule at a zoom) can be very wide: stay inside what browsers will draw.
     const scale = Math.min(2, 30000 / w, 30000 / h, Math.sqrt(160e6 / (w * h)))
@@ -84,6 +85,46 @@ function SplitHandle({ namesW, drawW, drawH, rows, onNamesW }: { namesW: number;
   )
 }
 
+const SIDES: { k: keyof Margins; name: string }[] = [{ k: 't', name: 'Top' }, { k: 'b', name: 'Bottom' }, { k: 'l', name: 'Left' }, { k: 'r', name: 'Right' }]
+const inch = (v: number) => `${v.toFixed(2)}″`
+
+/**
+ * The page margins drawn on a preview page as dashed lines that can be dragged. They stop at the printable edge
+ * (MIN_MARGIN from the paper's edge) and leave the drawing at least part of the page.
+ */
+function MarginGuides({ margins, page, onChange }: { margins: Margins; page: { w: number; h: number }; onChange: (m: Margins) => void }) {
+  const [held, setHeld] = useState<keyof Margins | null>(null)
+  const frame = useRef(0)
+  const move = (e: RPointerEvent<HTMLSpanElement>, k: keyof Margins) => {
+    if (held !== k) return
+    const box = e.currentTarget.parentElement!.getBoundingClientRect()
+    const fx = ((e.clientX - box.left) / box.width) * page.w, fy = ((e.clientY - box.top) / box.height) * page.h
+    const v = k === 'l' ? fx : k === 'r' ? page.w - fx : k === 't' ? fy : page.h - fy
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => onChange(clampMargins({ ...margins, [k]: v }, page)))
+  }
+  const pct = (v: number, size: number) => `${(v / size) * 100}%`
+  return (
+    <>
+      {/* The printable edge: margins can't go past it. */}
+      <span className="xp-printable" style={{ inset: `${pct(MIN_MARGIN, page.h)} ${pct(MIN_MARGIN, page.w)}` }} />
+      {SIDES.map(({ k, name }) => {
+        const pos: CSSProperties = k === 'l' ? { left: pct(margins.l, page.w) } : k === 'r' ? { right: pct(margins.r, page.w) }
+          : k === 't' ? { top: pct(margins.t, page.h) } : { bottom: pct(margins.b, page.h) }
+        return (
+          <span key={k} className={`xp-margin ${k === 'l' || k === 'r' ? 'v' : 'h'}${held === k ? ' on' : ''}`} style={pos}
+            title={`${name} margin ${inch(margins[k])}: drag to change (stops at the printable edge, ${inch(MIN_MARGIN)} from the paper's edge). Double-click to reset.`}
+            onDoubleClick={() => onChange({ ...margins, [k]: DEFAULT_MARGINS[k] })}
+            onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setHeld(k) }}
+            onPointerMove={(e) => move(e, k)} onPointerUp={() => setHeld(null)} onPointerCancel={() => setHeld(null)}>
+            {held === k && <span className="xp-margin-tag">{name} {inch(margins[k])}</span>}
+          </span>
+        )
+      })}
+    </>
+  )
+}
+
 /**
  * Export: choose what to export (whole schedule, what's on screen, or the whole schedule over several pages at the
  * screen's zoom), paper, how tall schedules fit, and background; see the pages; then save a PDF or PNG.
@@ -119,18 +160,20 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
 
   const p = pageOf(settings.page)
   const set = (c: Partial<ExportSettings>) => onSettings({ ...settings, ...c })
+  const mg = clampMargins(settings.margins, p)
+  const setMargins = (m: Margins) => set({ margins: clampMargins(m, p) })
 
   // One drawing on paper (whole schedule, or what's on screen).
   const PW = 760 // preview paper width, px
   const ppi = PW / p.w
-  const PH = p.h * ppi, m = PAGE_MARGIN * ppi
-  const innerW = PW - 2 * m, innerH = PH - 2 * m
+  const PH = p.h * ppi
+  const innerW = PW - (mg.l + mg.r) * ppi, innerH = PH - (mg.t + mg.b) * ppi
   const drawH = img ? (innerW * img.h) / img.w : 0
   const downPages = settings.fit === 'fit' ? 1 : Math.max(1, Math.ceil(drawH / innerH - 0.01))
 
   // Split into pages: each page is one export chart (EXPORT_W wide) set on the paper's printable width, so a
   // page holds this many chart units of height; taller schedules continue onto pages below when not shrunk.
-  const pageHU = ((p.h - 2 * PAGE_MARGIN) / (p.w - 2 * PAGE_MARGIN)) * EXPORT_W
+  const pageHU = ((p.h - mg.t - mg.b) / (p.w - mg.l - mg.r)) * EXPORT_W
   const rowsPer = range === 'pages' && settings.fit === 'width' && img ? Math.max(1, Math.ceil(img.h / pageHU - 0.01)) : 1
   const across = pages?.count ?? 1
 
@@ -171,6 +214,21 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
             {EXPORT_PAGES.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>
         </label>
+        <div className="xp-group xp-margins" title={`Page margins in inches (at least ${inch(MIN_MARGIN)}, the printable edge). Or drag the dashed lines on the page.`}>
+          <span>Margins</span>
+          <div className="xp-margin-fields">
+            {SIDES.map(({ k, name }) => (
+              <label key={k} title={`${name} margin, inches`}>
+                <small>{name[0]}</small>
+                <input type="number" className="field boxed" step={0.05} min={MIN_MARGIN} value={mg[k]}
+                  onChange={(e) => { const v = Number(e.target.value); if (!Number.isNaN(v)) setMargins({ ...mg, [k]: v }) }} />
+              </label>
+            ))}
+            {(['t', 'r', 'b', 'l'] as const).some((k) => mg[k] !== DEFAULT_MARGINS[k]) && (
+              <button className="btn small-btn" title="Back to the usual margins" onClick={() => setMargins(DEFAULT_MARGINS)}>Reset</button>
+            )}
+          </div>
+        </div>
         <div className="xp-group" title="When a schedule is taller than a page">
           <span>Tall schedules</span>
           <div className="segmented small-seg">
@@ -191,6 +249,11 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
         Drag the line between the names and the timeline to set the names column{namesW !== DEFAULT_LABEL ? ` (now ${Math.round((namesW / DEFAULT_LABEL) * 100)}% of the usual width)` : ''}:
         {wrapped ? ' long names wrap to fit, rows grow or shrink, and the timeline narrows or widens to match. Use it to move where pages break.' : ' long names are cut short to fit (turn on “Wrap long names” in View to wrap them instead).'}
         {namesW !== DEFAULT_LABEL && <> <button className="btn small-btn" onClick={() => onNamesW(DEFAULT_LABEL)}>Reset</button></>}
+      </p>
+      <p className="muted small xp-split-hint">
+        {range === 'pages'
+          ? 'Set the page margins above: a smaller page area fits fewer rows on each page.'
+          : 'Drag the dashed blue lines on the page to change the margins (they stop at the printable edge). Moving the top or bottom changes where pages break.'}
       </p>
 
       {range === 'pages' ? (
@@ -217,7 +280,7 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
       ) : (
         <div className="xp-pages">
           {img && Array.from({ length: downPages }, (_, i) => (
-            <div key={i} className="xp-paper" style={{ width: PW, height: PH, background: bgColor, padding: m }}>
+            <div key={i} className="xp-paper" style={{ width: PW, height: PH, background: bgColor, padding: `${mg.t * ppi}px ${mg.r * ppi}px ${mg.b * ppi}px ${mg.l * ppi}px` }}>
               <div className="xp-inner" style={{ width: innerW, height: innerH }}>
                 {(() => {
                   // The drawing as placed on the page (shrunk and centred, or full width and running on), with the handle on it.
@@ -234,6 +297,7 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
                 })()}
               </div>
               {downPages > 1 && <span className="xp-num">{i + 1} / {downPages}</span>}
+              <MarginGuides margins={mg} page={p} onChange={setMargins} />
             </div>
           ))}
         </div>

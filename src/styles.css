@@ -2098,3 +2098,23 @@ tr.hidden-project td { opacity: 0.6; }
 .fmt-line:focus-within > .fmt-bar, .fmt-field:focus-within > .fmt-corner { display: flex; }
 .fmt-field:focus-within > textarea { padding-right: 58px; }
 .fmt-line .fmt-btn { min-width: 20px; height: 19px; padding: 0 4px; font-size: 11.5px; background: var(--bg, #fff); }
+
+/* Export preview: page margins as dashed lines that can be dragged (not past the printable edge, shown faintly). */
+.xp-printable { position: absolute; border: 1px dotted rgba(128,128,128,.35); pointer-events: none; }
+.xp-margin { position: absolute; z-index: 2; touch-action: none; }
+.xp-margin.v { top: 0; bottom: 0; width: 12px; margin-left: -6px; cursor: ew-resize; }
+.xp-margin.v[style*="right"] { margin-left: 0; margin-right: -6px; }
+.xp-margin.h { left: 0; right: 0; height: 12px; margin-top: -6px; cursor: ns-resize; }
+.xp-margin.h[style*="bottom"] { margin-top: 0; margin-bottom: -6px; }
+.xp-margin::after { content: ''; position: absolute; opacity: .5; transition: opacity .12s; }
+.xp-margin.v::after { top: 0; bottom: 0; left: 5px; border-left: 2px dashed #2f7fb8; }
+.xp-margin.h::after { left: 0; right: 0; top: 5px; border-top: 2px dashed #2f7fb8; }
+.xp-margin:hover::after, .xp-margin.on::after { opacity: 1; }
+.xp-margin-tag { position: absolute; top: 8px; left: 10px; white-space: nowrap; padding: 2px 8px; border-radius: 9px; font-size: 11px; font-weight: 600;
+  background: #2f7fb8; color: #fff; pointer-events: none; }
+.xp-margin-fields { display: flex; align-items: center; gap: 6px; }
+.xp-margin-fields label { display: flex; align-items: center; gap: 3px; text-transform: none; letter-spacing: 0; }
+.xp-margin-fields small { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.xp-margin-fields input { width: 58px; padding: 4px 6px; font-size: 13px; font-weight: 400; color: var(--ink); }
+.xp-controls .xp-margin-fields label { flex-direction: row; align-items: center; gap: 3px; }
+.xp-controls .xp-margin-fields input.field { width: 60px; flex: none; }

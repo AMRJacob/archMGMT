@@ -15,7 +15,7 @@ import PhaseEditor from '../components/PhaseEditor.tsx'
 import ProjectTeam from '../components/ProjectTeam.tsx'
 import { FIRM_NAME } from '../lib/brand.ts'
 import ExportPreview, { renderPng, type ExportPages, type ExportSettings } from '../components/ExportPreview.tsx'
-import { brandOnlyProject, EXPORT_BGS, exportColors, paletteOf, PAGE_MARGIN, pageOf, type ExportBg, type ExportFit, type ExportPage, type ExportRange } from '../lib/exportLook.ts'
+import { brandOnlyProject, clampMargins, EXPORT_BGS, exportColors, paletteOf, pageOf, parseMargins, type ExportBg, type ExportFit, type ExportPage, type ExportRange } from '../lib/exportLook.ts'
 import { phaseColors } from '../lib/colors.ts'
 import { addDays, daysBetween, maxDate, minDate, parseISO, shortDate, toISO, today } from '../lib/dates.ts'
 import { useProject } from '../lib/projectContext.ts'
@@ -103,10 +103,13 @@ export default function Schedule() {
   const [xPage, setXPage] = useSaved<ExportPage>('archmgmt.exportPage', 'letter')
   const [xFit, setXFit] = useSaved<ExportFit>('archmgmt.exportFit', 'fit')
   const [xRange, setXRange] = useSaved<ExportRange>('archmgmt.exportRange', 'all')
+  // Page margins (inches), set by dragging them in the export preview.
+  const [xMarginsStr, setXMarginsStr] = useSaved<string>('archmgmt.exportMargins', '')
+  const xMargins = clampMargins(parseMargins(xMarginsStr), pageOf(xPage))
   const stripping = xRange === 'pages' && zoom !== 'all'
   const previewDrawing = useCallback(() => (stripping ? stripSvg.current : exportSvgs.current[0] ?? null), [stripping])
-  const xSettings: ExportSettings = { bg: xBg, page: xPage, fit: xFit, range: xRange }
-  const setXSettings = (s: ExportSettings) => { setXBg(s.bg); setXPage(s.page); setXFit(s.fit); setXRange(s.range) }
+  const xSettings: ExportSettings = { bg: xBg, page: xPage, fit: xFit, range: xRange, margins: xMargins }
+  const setXSettings = (s: ExportSettings) => { setXBg(s.bg); setXPage(s.page); setXFit(s.fit); setXRange(s.range); setXMarginsStr(JSON.stringify(s.margins)) }
   // The names column's width on the timeline and in exports, kept for each project (drag the line beside the names).
   const namesKey = `archmgmt.namesWidth.${project?.id ?? ''}`
   const [namesWs, setNamesWs] = useState<Record<string, number>>({})
@@ -421,7 +424,7 @@ export default function Schedule() {
     setSaving(true)
     try {
       // Split into pages, the PNG is the whole schedule at the zoom as one long image.
-      const blob = await renderPng(el, xRangeOn === 'pages' ? { page: xPage, fit: 'width' } : xSettings, xColors.bg)
+      const blob = await renderPng(el, xRangeOn === 'pages' ? { page: xPage, fit: 'width', margins: xMargins } : xSettings, xColors.bg)
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
       a.download = `${fileBase}.png`
@@ -698,7 +701,7 @@ export default function Schedule() {
       {/* What PDF and PNG exports use: the timeline, not editable, in the chosen view. */}
       {/* One printed page per chart (several when split into pages at the zoom); each repeats the title and names. */}
       <div className={`print-area export-only sched-export${xFit === 'fit' ? ' fit' : ''}`} aria-hidden="true"
-        style={{ '--pbg': xColors.bg, '--ph': `${pageOf(xPage).h}in`, '--pm': `${PAGE_MARGIN}in` } as CSSProperties}>
+        style={{ '--pbg': xColors.bg, '--ph': `${pageOf(xPage).h}in`, '--pm': `${xMargins.t}in ${xMargins.r}in ${xMargins.b}in ${xMargins.l}in` } as CSSProperties}>
         {printWins.map((win, i) => (
           <div key={win ? win[0] : 'all'} className="xp-print-page">
             <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}

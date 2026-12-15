@@ -26,6 +26,25 @@ export const EXPORT_PAGES: { id: ExportPage; name: string; w: number; h: number 
 ]
 /** Margin round the drawing, in inches (the background colour runs to the paper's edge). */
 export const PAGE_MARGIN = 0.35
+/** Page margins, in inches: top, right, bottom, left. They can be dragged in the export preview. */
+export interface Margins { t: number; r: number; b: number; l: number }
+export const DEFAULT_MARGINS: Margins = { t: PAGE_MARGIN, r: PAGE_MARGIN, b: PAGE_MARGIN, l: PAGE_MARGIN }
+/** The least margin: most printers can't print closer to the paper's edge than this. */
+export const MIN_MARGIN = 0.25
+/** The drawing keeps at least this share of the paper each way. */
+const MIN_SHARE = 0.4
+/** Margins kept inside the printable area and leaving room for the drawing, rounded to 0.05″. */
+export function clampMargins(m: Margins, page: { w: number; h: number }): Margins {
+  const snap = (v: number) => Math.round(v * 20) / 20
+  const side = (v: number, other: number, size: number) => Math.max(MIN_MARGIN, Math.min(snap(v), size * (1 - MIN_SHARE) - other))
+  const l = side(m.l, Math.max(MIN_MARGIN, m.r), page.w), r = side(m.r, l, page.w)
+  const t = side(m.t, Math.max(MIN_MARGIN, m.b), page.h), b = side(m.b, t, page.h)
+  return { t, r, b, l }
+}
+export function parseMargins(s: string | null): Margins {
+  try { const m = JSON.parse(s ?? ''); if (['t', 'r', 'b', 'l'].every((k) => typeof m?.[k] === 'number')) return m } catch { /* default */ }
+  return DEFAULT_MARGINS
+}
 
 export const pageOf = (id: ExportPage) => EXPORT_PAGES.find((p) => p.id === id) ?? EXPORT_PAGES[0]
 
