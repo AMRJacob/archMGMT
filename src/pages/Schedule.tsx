@@ -28,6 +28,7 @@ import { useProjectPlan } from '../lib/useProjectPlan.ts'
 import { displayPhases, rollUp, shownPhaseId, showsSubphases } from '../lib/subphases.ts'
 import { mondayOf } from '../lib/workload.ts'
 import { asShown, buildTree, DETAIL_LEVELS, movedBy, passesWork, workGroupOf, visibleAtLevel, visibleWithFolds, type DetailLevel, type ShownTask, type WorkFilter } from '../lib/tree.ts'
+import { Pop } from '../components/TaskChips.tsx'
 
 type View = 'list' | 'timeline' | 'calendar' | 'board'
 type Zoom = 'all' | '12' | '6' | '3'
@@ -71,6 +72,8 @@ export default function Schedule() {
   const [winStart, setWinStart] = useState(defaultWindowStart)
   // Working view: notes under task names on the timeline (each person's own choice; the presentation view has its own).
   const [notesStr, setNotesStr] = useSaved<'on' | 'off'>('archmgmt.timelineNotes', 'off')
+  // Working view: long task names wrap so they can be read in full (each person's own choice).
+  const [wrapStr, setWrapStr] = useSaved<'on' | 'off'>('archmgmt.timelineWrap', 'off')
   const [levelStr, setLevelStr] = useSaved<'0' | '1' | '2' | '3'>('archmgmt.detailLevel', '2')
   // (A level saved before views were removed can be 3; that's now the top, 2.)
   const level = Math.min(2, Number(levelStr)) as DetailLevel
@@ -191,30 +194,59 @@ export default function Schedule() {
     : level === 0 ? 'Only phases and milestones show at this detail level, so there are no tasks or sheets to filter.'
     : kindsHere.size < 2 ? 'This project has only one kind of work so far, so there’s nothing to filter.' : undefined
   // In presentation view neither control ever applies, so they're left out; elsewhere they're greyed out when idle.
+  const workLabels: [WorkFilter, string, string][] = [
+    ['all', 'All work', 'Tasks, sheets and specs'],
+    ['tasks', 'Tasks', 'General tasks only'],
+    ['sheets', 'Sheets', 'Drawing sheets only'],
+    ['manual', 'Specs', 'Project manual sections only'],
+  ]
+  const levelName = DETAIL_LEVELS.find((l) => l.value === level)?.label ?? ''
+  const workName = workLabels.find(([w]) => w === work)?.[1] ?? ''
+  const rowsHere = view === 'timeline' && mode === 'working' && !phone
+  // One menu for what the views show: how far everything is opened, which kind of work, and (working timeline)
+  // how rows look. Milestones always show. In the presentation view its own Show rules apply instead.
   const levelControl = levelOff ? null : (
-    <>
-    <span className={`level-group${workOff ? ' off' : ''}`} aria-disabled={workOff} title={workWhy}>
-    <div className="segmented small-seg" aria-label="Show" title={workOff ? undefined : 'Show everything, or only General Tasks, Sheets or Project Manual (milestones always show)'}>
-      {([['all', 'All'], ['tasks', 'General Tasks'], ['sheets', 'Sheets'], ['manual', 'Project Manual']] as [WorkFilter, string][]).map(([w, label]) => (
-        <button key={w} className={work === w ? 'on' : ''} onClick={() => setWork(w)}>{label}</button>
-      ))}
-    </div>
-    </span>
-    <span className={`level-group${levelOff ? ' off' : ''}`} aria-disabled={levelOff}
-      title={levelOff ? 'Presentation view uses its own Show rules (on the left); switch to Working view to use this.' : undefined}>
-    <div className="level-ctl" title={DETAIL_LEVELS.map((l) => `${l.label}: ${l.hint}`).join('\n')}>
-      <span className="muted small">Detail</span>
-      {/* Each click opens or closes everything to that level; the arrows on the timeline then fine-tune it. */}
-      <div className="segmented small-seg" role="group" aria-label="Detail level">
-        {DETAIL_LEVELS.map((l) => (
-          <button key={l.value} className={level === l.value ? 'on' : ''} disabled={levelOff}
-            title={`${l.hint}. Opens or closes everything to this level (the arrows on the timeline then open or close one at a time).`}
-            onClick={() => { setLevelStr(String(l.value) as '0' | '1' | '2'); setFolds({ pid: project.id, open: {} }) }}>{l.label}</button>
-        ))}
-      </div>
-    </div>
-    </span>
-    </>
+    <Pop className="filter-pop view-pop" align="right" title="What to show, and how far to open it"
+      label={<span className="filter-chip on">View: {levelName}{work !== 'all' && !workOff ? ` · ${workName}` : ''} ▾</span>}>
+      {() => (
+        <>
+          <div className="pm-label">Open to</div>
+          {DETAIL_LEVELS.map((l) => (
+            <button key={l.value} className={`pm-item${level === l.value ? ' on' : ''}`} title={l.hint}
+              onClick={() => { setLevelStr(String(l.value) as '0' | '1' | '2'); setFolds({ pid: project.id, open: {} }) }}>
+              <span className="pm-main">{l.label}</span><span className="muted small">{l.hint}</span>
+            </button>
+          ))}
+          {view === 'timeline' && <div className="muted small pm-note">The arrows on the timeline then open or close one at a time.</div>}
+          <div className="pm-sep" />
+          <div className="pm-label" title={workWhy}>Work</div>
+          {workLabels.map(([w, label, hint]) => (
+            <button key={w} className={`pm-item${work === w ? ' on' : ''}`} disabled={workOff} title={workOff ? workWhy : hint}
+              onClick={() => setWork(w)}>
+              <span className="pm-main">{label}</span><span className="muted small">{hint}</span>
+            </button>
+          ))}
+          {rowsHere && (
+            <>
+              <div className="pm-sep" />
+              <div className="pm-label">Rows</div>
+              <label className="pm-item check" title="Long task names wrap onto more lines so they can be read in full. Just for you.">
+                <input type="checkbox" checked={wrapStr === 'on'} onChange={(e) => setWrapStr(e.target.checked ? 'on' : 'off')} />
+                Wrap long names
+              </label>
+              <label className="pm-item check" title="Each task's notes (its description in the task panel), under its name. Just for you.">
+                <input type="checkbox" checked={notesStr === 'on'} onChange={(e) => setNotesStr(e.target.checked ? 'on' : 'off')} />
+                Notes under names
+              </label>
+              <label className="pm-item check" title="Very light shading on every other row (for everyone on the project, and in exports)">
+                <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => setRules({ ...rules, stripes: e.target.checked })} />
+                Shade alternate rows
+              </label>
+            </>
+          )}
+        </>
+      )}
+    </Pop>
   )
   // A just-added item the current view hides: say why, with a one-click way to show it.
   const hiddenNote = (() => {
@@ -229,7 +261,7 @@ export default function Schedule() {
     let why = '', fix: (() => void) | null = null, fixLabel = 'Show it'
     if (presOff) { why = 'the presentation view only shows what’s chosen for the client'; fix = () => setMode('working'); fixLabel = 'Switch to working view' }
     else if (!passesWork(tree, t, work)) { why = `the Show filter is set to ${work === 'tasks' ? 'General Tasks' : work === 'sheets' ? 'Sheets' : 'Project Manual'}`; fix = () => setWork('all') }
-    else if (level < 2) { why = `Detail is set to “${DETAIL_LEVELS.find((l) => l.value === level)?.label}”`; fix = () => setLevelStr('2') }
+    else if (level < 2) { why = `View is opened to “${DETAIL_LEVELS.find((l) => l.value === level)?.label}”`; fix = () => setLevelStr('2') }
     else if (view !== 'timeline') { why = 'this view shows the lowest level of each branch'; fix = null }
     else if (Object.keys(foldOpen).length) { why = 'it’s inside something closed with the arrows on the timeline'; fix = () => setFolds({ pid: project.id, open: {} }); fixLabel = 'Open everything' }
     else return null
@@ -524,21 +556,9 @@ export default function Schedule() {
                 Presentation setup
               </label>
             )}
-            {mode === 'working' && view === 'timeline' && (
-              <label className={`inline-check setup-toggle${rules.stripes ? ' on' : ''}`} title="Very light shading on every other row (for everyone on the project, and in exports)">
-                <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => setRules({ ...rules, stripes: e.target.checked })} />
-                Shade rows
-              </label>
-            )}
-            {mode === 'working' && view === 'timeline' && (
-              <label className={`inline-check setup-toggle${notesStr === 'on' ? ' on' : ''}`} title="Each task's notes (its description in the task panel), under its name. Just for you.">
-                <input type="checkbox" checked={notesStr === 'on'} onChange={(e) => setNotesStr(e.target.checked ? 'on' : 'off')} />
-                Notes
-              </label>
-            )}
             {mode === 'working' ? (
               <span className="muted small grow">
-                {setup === 'on' ? null : `Hover between rows for a + to add there, or right-click / double-click a spot on the timeline; right-click an item to show it in the presentation. Drag bars and milestones to move them.${months ? ' Scroll sideways, use the bar below, or click and hold empty space to move through time.' : ''}`}
+                {setup === 'on' ? null : `Hover between rows to add; right-click for more. Drag bars and milestones to move them.${months ? ' Drag empty space to move through time.' : ''}`}
               </span>
             ) : (
               <PresentationFilter rules={rules} onChange={setRules}
@@ -591,7 +611,7 @@ export default function Schedule() {
           <div className={`card chart-card no-print${phone ? ' phone-scroll' : ''}`} ref={phone ? undefined : chartBox}>
             <div ref={phone ? chartBox : undefined} style={phone ? { width: 980 } : undefined}>
             <ScheduleChart project={pres ? xProject : project} phases={shownPhases} phaseColorOf={phaseColors(pres ? xProject : project, phases.rows)}
-              wrap={rules.wrap} stripes={rules.stripes} fold={pres ? undefined : fold}
+              wrap={pres ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} fold={pres ? undefined : fold}
               notes={pres ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
               firmName={FIRM_NAME} editable window={chartWindow} dayMarks={dayMarks === 'on'} width={chartW} colors={pres ? xColors : chartColors(theme)} showHeader={false} keepOrder
               onPan={months ? (d) => setWinStart((w) => addDays(w, d)) : undefined}
@@ -665,7 +685,7 @@ export default function Schedule() {
         style={{ '--pbg': xColors.bg, '--ph': `${pageOf(xPage).h}in`, '--pm': `${PAGE_MARGIN}in` } as CSSProperties}>
         {printWins.map((win, i) => (
           <div key={win ? win[0] : 'all'} className="xp-print-page">
-            <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={rules.wrap} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
+            <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
               firmName={FIRM_NAME} svgRef={(el) => { exportSvgs.current[i] = el }} keepOrder colors={xColors}
               window={win} dayMarks={dayMarks === 'on'} ticks={xRangeOn === 'pages' ? ticks : undefined}
               pageLabel={printWins.length > 1 ? `Page ${i + 1} of ${printWins.length}` : undefined} />
@@ -675,7 +695,7 @@ export default function Schedule() {
       {/* The whole schedule at the zoom as one long drawing: the split-into-pages preview and PNG. Never printed. */}
       {xRangeOn === 'pages' && stripWin && (
         <div className="export-strip" aria-hidden="true">
-          <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={rules.wrap} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
+          <ScheduleChart project={xProject} phases={shownPhases} phaseColorOf={phaseColors(xProject, phases.rows)} wrap={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} notes={mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
             firmName={FIRM_NAME} svgRef={(el) => { stripSvg.current = el }} keepOrder colors={xColors} window={stripWin} width={stripW}
             dayMarks={dayMarks === 'on'} ticks={ticks} />
         </div>

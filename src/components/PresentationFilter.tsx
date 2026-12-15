@@ -20,7 +20,7 @@ export default function PresentationFilter({ rules, onChange, picked, hiddenPhas
   }
   const toggle = (on: boolean, key: 'sheets' | 'tasks') => (
     <button type="button" className={`filter-chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => onChange({ ...rules, [key]: !on })}>
-      {on ? '✓ ' : ''}{key === 'sheets' ? 'Sheets' : 'General tasks'}
+      {on ? '✓ ' : ''}{key === 'sheets' ? 'Sheets' : 'Tasks'}
     </button>
   )
   const extras = [
@@ -56,7 +56,7 @@ export default function PresentationFilter({ rules, onChange, picked, hiddenPhas
             <div className="pm-label">Rows</div>
             <label className="pm-item check">
               <input type="checkbox" checked={Boolean(rules.wrap)} onChange={(e) => onChange({ ...rules, wrap: e.target.checked })} />
-              Wrap long task names
+              Wrap long names
             </label>
             <label className="pm-item check">
               <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => onChange({ ...rules, stripes: e.target.checked })} />
@@ -64,7 +64,7 @@ export default function PresentationFilter({ rules, onChange, picked, hiddenPhas
             </label>
             <label className="pm-item check" title="Each task’s notes (its description in the task panel), under its name">
               <input type="checkbox" checked={Boolean(rules.notes)} onChange={(e) => onChange({ ...rules, notes: e.target.checked })} />
-              Show task notes
+              Notes under names
             </label>
           </>
         )}

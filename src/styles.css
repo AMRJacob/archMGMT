@@ -2060,3 +2060,9 @@ tr.hidden-project td { opacity: 0.6; }
 .subphase-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px 2px 32px; font-size: 13px; font-weight: 600; color: var(--ink); }
 .subphase-head .dot { width: 8px; height: 8px; border-radius: 50%; }
 .pm-sub { padding-left: 14px; }
+
+/* View menu (Schedule, Board, Calendar): open-to level, kind of work, row options */
+.view-pop .pm-item { justify-content: space-between; gap: 18px; }
+.view-pop .pm-item .pm-main { font-weight: 500; }
+.view-pop .pm-item:disabled { opacity: 0.45; cursor: default; }
+.view-pop .pm-note { padding: 2px 9px 4px; white-space: normal; max-width: 300px; }

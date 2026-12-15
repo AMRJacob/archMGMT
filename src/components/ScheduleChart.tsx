@@ -118,7 +118,7 @@ export default function ScheduleChart({
 }: {
   /** Each task's notes (its description) under its name, in smaller grey text (up to three lines). */
   notes?: boolean
-  /** Presentation view: long task names wrap onto more lines (the row grows) instead of being cut short. */
+  /** Long task names wrap onto more lines (up to six; the row grows) instead of being cut short. */
   wrap?: boolean
   /** Very light shading on every other task row. */
   stripes?: boolean
@@ -439,14 +439,14 @@ export default function ScheduleChart({
   const axisTop = HEADER
   const daily = scale === 'day' && dayMarks
   const rowsTop = axisTop + (daily ? AXIS + 12 : AXIS)
-  // Task names: one line cut short, or (presentation view, wrap on) up to three lines with the row growing to fit.
+  // Task names: one line cut short, or (wrap on) up to six lines with the row growing to fit.
   const depthOf = (t: Task) => Math.min(4, (t as ShownTask)._depth ?? 0)
   const nameOf = (t: Task) => `${(t.kind === 'sheet' || t.kind === 'section') && t.sheet_number ? `${t.sheet_number}  ` : ''}${t.title}`
-  const wrapping = pres && wrap
+  const wrapping = wrap
   const names = rows.map((r) => {
     if (r.kind !== 'task') return []
     const max = (pres ? 34 : 38) - depthOf(r.task) * 2
-    return wrapping ? wrapWords(nameOf(r.task), max, 3) : [clip(nameOf(r.task), max)]
+    return wrapping ? wrapWords(nameOf(r.task), max, 6) : [clip(nameOf(r.task), max)]
   })
   // Notes under the name: each paragraph wrapped a little wider (smaller type), three lines at most.
   const noteLines = rows.map((r) => {
