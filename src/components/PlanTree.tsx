@@ -558,7 +558,7 @@ export default function PlanTree({
       ...(descFor === t.id ? [
         <li key={`${t.id}-desc`} className="tdesc" style={{ paddingLeft: 40 + depth * 24 + 34 } as CSSProperties} onBlur={() => setDescFor(null)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLElement).blur() } }}>
-          <TextField multiline autoFocus value={t.notes ?? null} placeholder="Add a description…" className="tdesc-field"
+          <TextField multiline formatting autoFocus value={t.notes ?? null} placeholder="Add a description…" className="tdesc-field"
             onSave={(v) => onPatch(t, { notes: v }, false)} />
         </li>,
       ] : []),

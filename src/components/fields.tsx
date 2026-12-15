@@ -60,13 +60,12 @@ export function TextField({
     if (!formatting) return box
     return (
       <div className="fmt-field">
-        {/* mousedown is stopped so the text box keeps its selection (and doesn't save and close). */}
-        <div className="fmt-bar" onMouseDown={(e) => e.preventDefault()}>
-          <button type="button" className="fmt-btn" title="Bold (Ctrl+B): wraps the selection in **…**" onClick={() => mark('b')}><b>B</b></button>
-          <button type="button" className="fmt-btn" title="Underline (Ctrl+U): wraps the selection in __…__" onClick={() => mark('u')}><u>U</u></button>
-          <span className="fmt-hint">Shown bold or underlined on the timeline</span>
-        </div>
         {box}
+        {/* Small B / U in the box's corner. mousedown is stopped so the text keeps its selection (and doesn't save and close). */}
+        <span className="fmt-bar fmt-corner" onMouseDown={(e) => e.preventDefault()}>
+          <button type="button" className="fmt-btn" title="Bold the selected words (Ctrl+B)" onClick={() => mark('b')}><b>B</b></button>
+          <button type="button" className="fmt-btn" title="Underline the selected words (Ctrl+U)" onClick={() => mark('u')}><u>U</u></button>
+        </span>
       </div>
     )
   }
@@ -102,9 +101,9 @@ export function TextField({
         }
       }} />
   )
-  if (!formatting) return line
+  if (!formatting && !rich) return line
   return (
-    <span className="fmt-line">
+    <span className={`fmt-line ${className}-wrap`}>
       {line}
       {/* mousedown is stopped so the name keeps its selection (and doesn't save and close). */}
       <span className="fmt-bar" onMouseDown={(e) => e.preventDefault()}>
