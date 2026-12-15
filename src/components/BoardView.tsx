@@ -1,3 +1,4 @@
+import Rich from './Rich.tsx'
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { addDays, daysBetween, parseISO, shortDate, today } from '../lib/dates.ts'
 import { TASK_STATUSES, type Person, type Phase, type Task, type TaskStatus } from '../lib/types.ts'
@@ -232,7 +233,7 @@ export default function BoardView({
                       <div className="ct-title">
                         {t.is_milestone && <MilestoneMark task={t} />}
                         {(t.kind === 'sheet' || t.kind === 'section') && t.sheet_number && <span className="mono ct-no">{t.sheet_number}</span>}
-                        {t.title}
+                        <Rich text={t.title} />
                       </div>
                       <div className="ct-meta">
                         {crew.length > 0 && <AvatarStack people={crew} />}

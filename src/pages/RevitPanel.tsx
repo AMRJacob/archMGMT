@@ -1,3 +1,5 @@
+import { plainText } from '../lib/richText.ts'
+import Rich from '../components/Rich.tsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/authContext.ts'
@@ -165,7 +167,7 @@ export default function RevitPanel() {
       const prev = latest.get(t.revit_id)
       if (!prev || (rank.get(t.phase_id ?? '') ?? -1) > (rank.get(prev.phase_id ?? '') ?? -1)) latest.set(t.revit_id, t)
     }
-    const label = (t: Task | undefined) => (t ? `${t.sheet_number ?? ''} ${t.title}`.trim() : '')
+    const label = (t: Task | undefined) => (t ? `${t.sheet_number ?? ''} ${plainText(t.title)}`.trim() : '')
     return Object.fromEntries(model.sheets.map((s) => [s.id, label(latest.get(s.id))]))
   }, [compact, project, model, plan.tasks.loading, plan.phases.loading, plan.tasks.rows, phases])
   const linkKey = linkValues ? JSON.stringify(linkValues) : ''
@@ -370,25 +372,25 @@ const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '')
 /** Tasks under a sheet row that aren't linked to a Revit view yet: the ones a view can be linked to. Closest name first. */
 function freeViewTasks(c: Pick<Ctx, 'tree'>, sheetRow: Task, viewName: string): Task[] {
   const want = normName(viewName)
-  const score = (t: Task) => { const n = normName(t.title); return n === want ? 0 : n && want && (n.includes(want) || want.includes(n)) ? 1 : 2 }
+  const score = (t: Task) => { const n = normName(plainText(t.title)); return n === want ? 0 : n && want && (n.includes(want) || want.includes(n)) ? 1 : 2 }
   return childrenOf(c.tree, sheetRow.id).filter((t) => !isItem(t) && !t.revit_id).sort((a, b) => score(a) - score(b))
 }
 
 /** For a Revit view with no task: link it to a task already under the sheet (suggested by name), or add one. */
 function ViewLinker({ c, sheetRow, view, big = false }: { c: Ctx; sheetRow: Task; view: { id: string; name: string }; big?: boolean }) {
   const free = freeViewTasks(c, sheetRow, view.name)
-  const best = free[0] && normName(free[0].title) === normName(view.name) ? free[0] : null
+  const best = free[0] && normName(plainText(free[0].title)) === normName(view.name) ? free[0] : null
   const link = (t: Task) => void c.plan.tasks.patch(t.id, { revit_id: view.id })
   return (
     <span className="rv-viewlinker">
       {best
-        ? <button className={`${big ? 'btn' : 'linkbtn'} small`} title={`Link this view to the task "${best.title}"`} onClick={() => link(best)}>Link to “{best.title}”</button>
+        ? <button className={`${big ? 'btn' : 'linkbtn'} small`} title={`Link this view to the task "${plainText(best.title)}"`} onClick={() => link(best)}>Link to “<Rich text={best.title} />”</button>
         : <button className={`${big ? 'btn' : 'linkbtn'} small`} onClick={() => void addViewTask(c, sheetRow, view)}>+ {big ? 'Task for this view' : 'task'}</button>}
       {free.length > (best ? 1 : 0) && (
         <select className="field boxed small" value="" aria-label="Link to a task already in archMGMT"
           onChange={(e) => { const t = free.find((x) => x.id === e.target.value); if (t) link(t) }}>
           <option value="">Link to…</option>
-          {free.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          {free.map((t) => <option key={t.id} value={t.id}>{plainText(t.title)}</option>)}
         </select>
       )}
       {best && <button className="linkbtn small" onClick={() => void addViewTask(c, sheetRow, view)}>+ new</button>}
@@ -422,7 +424,7 @@ function SheetCard({ c, sheet, addTask, viewId }: { c: Ctx; sheet: RevitSheet; a
 }
 
 function SheetTitle({ number, name, right }: { number: string | null | undefined; name: string; right?: ReactNode }) {
-  return <div className="rv-title"><span className="mono rv-no">{number || '—'}</span><span className="rv-name" title={name}>{name}</span>{right}</div>
+  return <div className="rv-title"><span className="mono rv-no">{number || '—'}</span><span className="rv-name" title={plainText(name)}><Rich text={name} /></span>{right}</div>
 }
 
 /** Give the sheet a copy in the working phase (with its type's standard subtasks), from its latest copy. */
@@ -507,7 +509,7 @@ function Unlinked({ c, sheet }: { c: Ctx; sheet: RevitSheet }) {
       <p className="muted small">Not in archMGMT yet.</p>
       {matches.map((m) => (
         <button key={m.id} className="btn primary small rv-wide" onClick={() => linkRow(c, m, sheet)}>
-          Link to {m.sheet_number} {m.title} <span className="rv-dim">({phaseFull(c, m.phase_id)})</span>
+          Link to {m.sheet_number} <Rich text={m.title} /> <span className="rv-dim">({phaseFull(c, m.phase_id)})</span>
         </button>
       ))}
       <div className="rv-addrow">
@@ -531,7 +533,7 @@ function Unlinked({ c, sheet }: { c: Ctx; sheet: RevitSheet }) {
       {free.length > matches.length && (
         <select className="field boxed rv-wide" value="" onChange={(e) => { const m = free.find((t) => t.id === e.target.value); if (m) linkRow(c, m, sheet) }} aria-label="Link to another sheet">
           <option value="">Link to a sheet already in archMGMT…</option>
-          {free.map((t) => <option key={t.id} value={t.id}>{t.sheet_number ?? '—'} {t.title} ({phaseFull(c, t.phase_id)})</option>)}
+          {free.map((t) => <option key={t.id} value={t.id}>{t.sheet_number ?? '—'} {plainText(t.title)} ({phaseFull(c, t.phase_id)})</option>)}
         </select>
       )}
     </div>
@@ -544,7 +546,7 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
   const kids = childrenOf(tree, row.id)
   const prog = progressOf(tree, row)
   const r = rolledDates(tree, row)
-  const differs = !sameNumber(row.sheet_number, sheet.number) || (row.title ?? '').trim().toLowerCase() !== sheet.name.trim().toLowerCase()
+  const differs = !sameNumber(row.sheet_number, sheet.number) || plainText(row.title ?? '').trim().toLowerCase() !== sheet.name.trim().toLowerCase()
   const [showViews, setShowViews] = useState(true)
   const [keptMap, keep] = useKeptNames()
   const kept = keptMap[row.id] === `${sheet.number}|${sheet.name}`
@@ -610,7 +612,7 @@ function SheetTasks({ c, sheet, row, rows, addTask, viewId }: { c: Ctx; sheet: R
                   <li key={v.id}>
                     <button className="linkbtn rv-viewname" title="Open this view in Revit" onClick={() => void ask('open', { id: v.id }).catch((e: Error) => c.say(e.message))}>{v.name}</button>
                     {t
-                      ? <span className="muted small">→ {t.title} <button className="linkbtn small" title="Unlink this view from the task (the task stays)" onClick={() => patch(t, { revit_id: null })}>unlink</button></span>
+                      ? <span className="muted small">→ <Rich text={t.title} /> <button className="linkbtn small" title="Unlink this view from the task (the task stays)" onClick={() => patch(t, { revit_id: null })}>unlink</button></span>
                       : <ViewLinker c={c} sheetRow={row} view={v} />}
                   </li>
                 )
@@ -636,7 +638,7 @@ function Row({ c, t, depth, shown, viewId }: { c: Ctx; t: Task; depth: number; s
         {item
           ? <input type="checkbox" checked={done} title="Done" onChange={(e) => patch({ status: e.target.checked ? 'done' : 'todo' })} />
           : <button className={`tick ${t.status}`} title={done ? 'Mark not done' : 'Mark done'} onClick={() => patch({ status: done ? 'todo' : 'done' })}>{done ? '✓' : ''}</button>}
-        <div className="rv-row-title"><TextField value={t.title} placeholder={item ? 'Subtask' : 'Task name'} onSave={(v) => { if (v) patch({ title: v }) }} /></div>
+        <div className="rv-row-title"><TextField rich value={t.title} placeholder={item ? 'Subtask' : 'Task name'} onSave={(v) => { if (v) patch({ title: v }) }} /></div>
         {!item && t.revit_id && <button className="rv-viewlink" title="Open its view in Revit" onClick={() => void ask('open', { id: t.revit_id }).catch((e: Error) => c.say(e.message))}>▣</button>}
         {!item && <button className="rv-addsub" title="Add a subtask" onClick={() => setAdding(true)}>+</button>}
         {!item && <DateChip task={t} onPatch={patch} />}
@@ -645,7 +647,7 @@ function Row({ c, t, depth, shown, viewId }: { c: Ctx; t: Task; depth: number; s
           {(close) => (
             <div className="pm-list">
               {!item && <button className="pm-item" onClick={() => { setAdding(true); close() }}>Add subtask</button>}
-              <button className="pm-item danger" onClick={() => { if (window.confirm(`Delete "${t.title}"${!item && childrenOf(c.tree, t.id).length ? ' and its subtasks' : ''}?`)) void c.plan.tasks.drop(t.id); close() }}>Delete</button>
+              <button className="pm-item danger" onClick={() => { if (window.confirm(`Delete "${plainText(t.title)}"${!item && childrenOf(c.tree, t.id).length ? ' and its subtasks' : ''}?`)) void c.plan.tasks.drop(t.id); close() }}>Delete</button>
             </div>
           )}
         </Pop>
@@ -766,12 +768,12 @@ function NewInRevit({ c, rows }: { c: Ctx; rows: Task[] }) {
   const make = async () => {
     setBusy(true)
     try {
-      const r = await ask<CreateResult>('createSheets', { titleBlock: tb, sheets: chosen.map((t) => ({ key: t.id, number: t.sheet_number ?? '', name: t.title })) })
+      const r = await ask<CreateResult>('createSheets', { titleBlock: tb, sheets: chosen.map((t) => ({ key: t.id, number: t.sheet_number ?? '', name: plainText(t.title) })) })
       let made = 0
       const failed: string[] = []
       for (const t of chosen) {
         const x = r[t.id]
-        if (x?.id) { linkRow(c, t, { id: x.id, number: x.number ?? '', name: t.title, views: [] }); made++ }
+        if (x?.id) { linkRow(c, t, { id: x.id, number: x.number ?? '', name: plainText(t.title), views: [] }); made++ }
         else failed.push(`${sheetLabel(t)}: ${x?.error ?? 'not made'}`)
       }
       setPicked(new Set())
@@ -789,7 +791,7 @@ function NewInRevit({ c, rows }: { c: Ctx; rows: Task[] }) {
             <li key={t.id}>
               <label className="rv-sheetbtn" title={clash ? `Revit already has ${clash.number} ${clash.name}: link it in the list above` : 'Make this sheet in Revit'}>
                 <input type="checkbox" disabled={Boolean(clash) || busy} checked={picked.has(t.id)} onChange={() => toggle(t.id)} />
-                <span className="mono rv-no">{t.sheet_number ?? '—'}</span><span className="rv-name">{t.title}</span>
+                <span className="mono rv-no">{t.sheet_number ?? '—'}</span><span className="rv-name"><Rich text={t.title} /></span>
               </label>
               {clash ? <span className="muted small">in Revit as {clash.number}</span> : <span className="muted small">{phaseName(c, t.phase_id)}</span>}
             </li>
@@ -833,7 +835,7 @@ function MyWork({ c }: { c: Ctx }) {
         {mine.map(({ row, open }) => (
           <li key={row.id} className="mine">
             <button className="rv-sheetbtn" onClick={() => void ask('open', { id: row.revit_id }).catch((e: Error) => c.say(e.message))}>
-              <span className="mono rv-no">{row.sheet_number ?? '—'}</span><span className="rv-name">{row.title}</span>
+              <span className="mono rv-no">{row.sheet_number ?? '—'}</span><span className="rv-name"><Rich text={row.title} /></span>
             </button>
             <span className="rv-prog">{open} open</span>
           </li>
@@ -863,7 +865,7 @@ function Overlay({ c, target, folded, onFold, onMine, onOpen, onPhase }: {
       <div className="rv-ov-head">
         <button className="rv-ov-fold" onClick={onFold} title={folded ? 'Show the checklist' : 'Hide the checklist'}>{folded ? '▸' : '▾'}</button>
         <span className="rv-ov-title" title="Open the archMGMT pane" onClick={() => void ask('showPane')}>
-          {sheet ? <><span className="mono">{head?.sheet_number ?? sheet.number}</span> {head?.title ?? sheet.name}</> : <span className="muted">No sheet open</span>}
+          {sheet ? <><span className="mono">{head?.sheet_number ?? sheet.number}</span> {head ? <Rich text={head.title} /> : sheet.name}</> : <span className="muted">No sheet open</span>}
         </span>
         {prog && <span className={`rv-prog${prog.total && prog.done === prog.total ? ' all' : ''}`}>{prog.done}/{prog.total}</span>}
       </div>
@@ -907,7 +909,7 @@ function OverlayBlock({ c, label, lines }: { c: Ctx; label: string | null; lines
           <li key={t.id} className={`${done ? 'done' : ''}${isMine(c, t) ? ' mine' : ''}${isItem(t) ? '' : ' task'}`} style={{ paddingLeft: 6 + depth * 14 }}>
             <label>
               <input type="checkbox" checked={done} onChange={(e) => void c.plan.tasks.patch(t.id, { status: e.target.checked ? 'done' : 'todo' })} />
-              <span>{t.title || 'Untitled'}</span>
+              <span>{t.title ? <Rich text={t.title} /> : 'Untitled'}</span>
             </label>
             {who && <span className="rv-who">{who}</span>}
           </li>

@@ -1,3 +1,4 @@
+import { plainText } from './richText.ts'
 import { useCallback, useEffect, useState } from 'react'
 import { NotebookOverlay } from '../components/NotebookFrame.tsx'
 import { useAuth } from '../auth/authContext.ts'
@@ -38,7 +39,7 @@ export function useNotes(projectId: string, people: Person[]) {
       const page = await addMeetingPage({
         project_id: projectId, task_id: task?.id ?? null,
         visited_on: task?.due_date && task.is_milestone ? task.due_date : today(),
-        title: task ? task.title : null, names: names.length ? names.join('\n') : null,
+        title: task ? plainText(task.title) : null, names: names.length ? names.join('\n') : null,
       })
       setRows((rs) => [page, ...rs])
       setOpenId(page.id)

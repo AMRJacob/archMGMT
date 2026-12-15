@@ -1,3 +1,4 @@
+import Rich from '../components/Rich.tsx'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AmountField, SelectField, TextField } from '../components/fields.tsx'
@@ -297,7 +298,7 @@ export default function ProjectDetail() {
       </button>
       {x.is_milestone && <MilestoneMark task={x} />}
       <div className="trow-title">
-        <TextField value={x.title} autoFocus={x.id === newId} onSave={(v) => { if (v) patchTask(x, { title: v }, false); if (x.id === newId) setNewId(null) }}
+        <TextField rich value={x.title} autoFocus={x.id === newId} onSave={(v) => { if (v) patchTask(x, { title: v }, false); if (x.id === newId) setNewId(null) }}
           onEscape={x.id === newId ? () => { setNewId(null); void tasks.drop(x.id) } : undefined} />
       </div>
       <TaskControls columnar task={x} people={people.rows} phases={phases.rows}
@@ -393,7 +394,7 @@ export default function ProjectDetail() {
           </div>
           <div className="strip-foot muted small">
             <span>{currentPhases.length ? <>Now in {currentPhases.map((c, i) => <span key={c.id}>{i ? (i === currentPhases.length - 1 ? ' and ' : ', ') : ''}<strong>{c.name}</strong>{currentPhases.length > 1 ? ` (through ${shortDate(c.end_date)})` : `, through ${formatDate(c.end_date)}`}</span>)}</> : ''}</span>
-            {nextMilestone && <span>Next milestone: <strong>{nextMilestone.title}</strong>, {formatDate(nextMilestone.due_date)}</span>}
+            {nextMilestone && <span>Next milestone: <strong><Rich text={nextMilestone.title} /></strong>, {formatDate(nextMilestone.due_date)}</span>}
           </div>
         </div>
       )}

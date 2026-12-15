@@ -47,14 +47,14 @@ export default function TaskEditor({
       {lockedBy && <p className="lock-banner">{lockedBy} is editing this. It opens for editing when they're done.</p>}
       <div className="qp-head">
         {task.is_milestone && <MilestoneMark task={task} onPatch={onPatch} />}
-        <TextField value={task.title} className="qp-title" autoFocus={isNew} onSave={(v) => v && onPatch({ title: v })}
+        <TextField rich formatting value={task.title} className="qp-title" autoFocus={isNew} onSave={(v) => v && onPatch({ title: v })}
           onEscape={isNew ? () => { onDelete(); onClose() } : undefined} />
         <button className="icon-btn close" title="Close" onClick={() => finish.current()}>×</button>
       </div>
       <div className="qp-sub muted small">{phase?.name ?? 'No phase'}{task.is_milestone ? ` · ${milestoneType(task.milestone_type)?.label ?? 'Untyped'} milestone` : ''}</div>
       <TaskControls task={task} people={people} phases={phases} onPatch={onPatch} onDelete={() => { onDelete(); onClose() }} />
       <label className="qp-desc"><span>Description</span>
-        <TextField multiline formatting value={task.notes ?? null} placeholder="Add a description or note (can show under the task on the timeline)…" onSave={(v) => onPatch({ notes: v })} />
+        <TextField multiline value={task.notes ?? null} placeholder="Add a description or note (can show under the task on the timeline)…" onSave={(v) => onPatch({ notes: v })} />
       </label>
       <div className="qp-foot">
         <button className="btn primary" onClick={() => finish.current()}>Done</button>

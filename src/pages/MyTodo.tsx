@@ -1,3 +1,4 @@
+import Rich from '../components/Rich.tsx'
 import { plainText } from '../lib/richText.ts'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -79,7 +80,7 @@ export default function MyTodo() {
     if (due === 'week' && !(d && d <= weekEnd)) return false
     if (due === 'two' && !(d && d <= twoEnd)) return false
     if (due === 'nodate' && d) return false
-    if (q.trim() && !t.title.toLowerCase().includes(q.trim().toLowerCase())) return false
+    if (q.trim() && !plainText(t.title).toLowerCase().includes(q.trim().toLowerCase())) return false
     return true
   }).sort((a, b) => {
     const ra = order.indexOf(a.id), rb = order.indexOf(b.id)
@@ -151,14 +152,14 @@ export default function MyTodo() {
             <button className="todo-title" onClick={() => setOpenId(t.id)} title="Show details">
               {t.is_milestone && <MilestoneMark task={t} />}
               {(t.kind === 'sheet' || t.kind === 'section') && t.sheet_number && <span className="mono todo-no">{t.sheet_number}</span>}
-              {t.title || 'Untitled'}
+              {t.title ? <Rich text={t.title} /> : 'Untitled'}
               {t.notes && <span className="has-desc" title={plainText(t.notes)}>≡</span>}
             </button>
             <div className="todo-meta muted small">
               {group === 'due' && pr && <span><i className="pdot" style={{ background: projectDot(pr) }} />{pr.name}</span>}
               {ph && <span><i className="phase-sq" style={{ background: c }} />{ph.name}</span>}
-              {sh && sh.id !== t.id && <span className="todo-sheet">{sh.sheet_number ? `${sh.sheet_number} ` : ''}{sh.title}</span>}
-              {t.kind === 'item' && aboveOf(t) && aboveOf(t)!.id !== sh?.id && <span>{aboveOf(t)!.title}</span>}
+              {sh && sh.id !== t.id && <span className="todo-sheet">{sh.sheet_number ? `${sh.sheet_number} ` : ''}<Rich text={sh.title} /></span>}
+              {t.kind === 'item' && aboveOf(t) && aboveOf(t)!.id !== sh?.id && <span><Rich text={aboveOf(t)!.title} /></span>}
               {t.kind === 'item' && <span>Subtask</span>}
               {d && d < t0 && t.status !== 'done' && <span className="late">Overdue since {formatDate(d)}</span>}
             </div>

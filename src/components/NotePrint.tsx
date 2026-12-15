@@ -1,3 +1,4 @@
+import Rich from './Rich.tsx'
 import { useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { formatDate } from '../lib/dates.ts'
@@ -64,7 +65,7 @@ export default function NotePrint({ note, project, people, tasks, onDone }: {
       <table className="np-meta">
         <tbody>
           {note.location && <tr><th>Where</th><td>{note.location}</td></tr>}
-          {task && <tr><th>For</th><td>{task.title}</td></tr>}
+          {task && <tr><th>For</th><td><Rich text={task.title} /></td></tr>}
           <tr>
             <th>Attendees</th>
             <td>{[...team.map((p) => `${p.name}${p.company ? ` (${p.company})` : p.kind === 'staff' ? ` (${tb.firm})` : ''}`), ...guests].join('; ') || '—'}</td>

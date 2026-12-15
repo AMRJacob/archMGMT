@@ -1,3 +1,4 @@
+import { plainText } from '../lib/richText.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useProject } from '../lib/projectContext.ts'
 import { createPortal } from 'react-dom'
@@ -209,7 +210,7 @@ export function MoreMenu({ task, phases, onPatch, onDelete }: {
             <button key={p.id} className={`pm-item${task.phase_id === p.id ? ' on' : ''}`} onClick={() => { onPatch({ phase_id: p.id }); close() }}>{p.parent_id && sorted.some((x) => x.id === p.parent_id) ? <span className="pm-sub">{p.name}</span> : p.name}</button>
           ))}
           <div className="pm-sep" />
-          <button className="pm-item danger" onClick={() => { if (window.confirm(`Delete "${task.title}"?`)) { onDelete(); close() } }}>Delete task</button>
+          <button className="pm-item danger" onClick={() => { if (window.confirm(`Delete "${plainText(task.title)}"?`)) { onDelete(); close() } }}>Delete task</button>
         </>
       )}
     </Pop>

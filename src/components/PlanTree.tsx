@@ -1,3 +1,4 @@
+import Rich from './Rich.tsx'
 import { plainText } from '../lib/richText.ts'
 import { lockHolder, usePresence } from '../lib/live.ts'
 import { useSearchParams } from 'react-router-dom'
@@ -270,7 +271,7 @@ export default function PlanTree({
 
   const del = (t: Task) => {
     const under = descendants(tree, t.id).length
-    if (window.confirm(under ? `Delete "${t.title}" and the ${under} thing${under === 1 ? '' : 's'} under it?` : `Delete "${t.title}"?`)) onDrop(t.id)
+    if (window.confirm(under ? `Delete "${plainText(t.title)}" and the ${under} thing${under === 1 ? '' : 's'} under it?` : `Delete "${plainText(t.title)}"?`)) onDrop(t.id)
   }
 
   /** The selected rows that aren't inside another selected row (moving / deleting those carries the rest). */
@@ -364,7 +365,7 @@ export default function PlanTree({
       onDragStart={(e) => {
         dragging = { id: t.id }
         e.dataTransfer.effectAllowed = 'copyMove'
-        e.dataTransfer.setData('text/plain', t.title)
+        e.dataTransfer.setData('text/plain', plainText(t.title))
         const li = (e.currentTarget as HTMLElement).closest('li')
         if (li) e.dataTransfer.setDragImage(li, 20, 14)
       }}
@@ -384,7 +385,7 @@ export default function PlanTree({
     return (
       <button type="button" className={`seam ${place}`} tabIndex={-1}
         style={{ '--seam-x': `${40 + pick.depth * 24 - 30}px` } as CSSProperties}
-        aria-label={`Add ${place === 'before' ? 'above' : 'below'} “${pick.task.title || ghostName(pick.task)}”`}
+        aria-label={`Add ${place === 'before' ? 'above' : 'below'} “${plainText(pick.task.title) || ghostName(pick.task)}”`}
         onMouseDown={(e) => e.stopPropagation()}
         onMouseMove={cands.length > 1 ? (e) => {
           const x = e.clientX - e.currentTarget.getBoundingClientRect().left
@@ -442,7 +443,7 @@ export default function PlanTree({
     const isNew = t.id === newId
     const k = kindOf(t)
     return (
-      <TextField value={t.title} className={className} autoFocus={isNew} placeholder={ghostName(t)}
+      <TextField rich value={t.title} className={className} autoFocus={isNew} placeholder={ghostName(t)}
         onSave={(v) => {
           if (v) onPatch(t, { title: v }, false)
           else if (isNew || !t.title) { onDrop(t.id) }
@@ -557,7 +558,7 @@ export default function PlanTree({
       ...(descFor === t.id ? [
         <li key={`${t.id}-desc`} className="tdesc" style={{ paddingLeft: 40 + depth * 24 + 34 } as CSSProperties} onBlur={() => setDescFor(null)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); (e.target as HTMLElement).blur() } }}>
-          <TextField multiline formatting autoFocus value={t.notes ?? null} placeholder="Add a description…" className="tdesc-field"
+          <TextField multiline autoFocus value={t.notes ?? null} placeholder="Add a description…" className="tdesc-field"
             onSave={(v) => onPatch(t, { notes: v }, false)} />
         </li>,
       ] : []),
@@ -845,7 +846,7 @@ function AddSheetRow({ onAdd, onCancel, earlier, phases }: {
       {match && (
         <label className="inline-check small add-sheet-same">
           <input type="checkbox" checked={useSame} onChange={(e) => setUseSame(e.target.checked)} />
-          Same sheet as {match.sheet_number} {match.title}{matchPhase ? ` in ${matchPhase.name}` : ''}
+          Same sheet as {match.sheet_number} <Rich text={match.title} />{matchPhase ? ` in ${matchPhase.name}` : ''}
         </label>
       )}
       <span className="muted small add-sheet-hint">
@@ -946,7 +947,7 @@ function CarryPicker({ phase, phases, sheets, single, onPick, onCancel }: {
                 setPicked(next)
               }} />
               <span className="mono carry-no">{t.sheet_number || '—'}</span>
-              <span>{t.title}<span className="pick-hint">{typeHint(t)}from {short(t.phase_id)}</span></span>
+              <span><Rich text={t.title} /><span className="pick-hint">{typeHint(t)}from {short(t.phase_id)}</span></span>
             </label>
           </li>
         ))}

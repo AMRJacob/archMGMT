@@ -1,3 +1,4 @@
+import { plainText } from '../lib/richText.ts'
 import { useCallback, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import BoardView, { type BoardGroup } from '../components/BoardView.tsx'
@@ -278,7 +279,7 @@ export default function Schedule() {
     else return null
     return (
       <div className="hidden-note no-print" role="status">
-        <span>The {kindWord} “{t.title}” was added, but it’s hidden because {why}.</span>
+        <span>The {kindWord} “{plainText(t.title)}” was added, but it’s hidden because {why}.</span>
         <span className="grow" />
         {fix && <button className="btn small-btn" onClick={() => { fix!(); }}>{fixLabel}</button>}
         <button className="linkbtn" aria-label="Dismiss" onClick={() => setJustAdded(null)}>×</button>
@@ -366,7 +367,7 @@ export default function Schedule() {
     const at = <T,>(p: Promise<T & Task>) => void p.then((c) => placeNew(c, anchor, place))
     const items: MenuItem[] = []
     if (parent && (parent.kind === 'sheet' || parent.kind === 'section')) {
-      items.push({ label: `Task in “${[parent.sheet_number, parent.title].filter(Boolean).join(' ').slice(0, 34)}”`, run: () => at(addHere(sm.phase, null, { parent })) })
+      items.push({ label: `Task in “${[parent.sheet_number, plainText(parent.title)].filter(Boolean).join(' ').slice(0, 34)}”`, run: () => at(addHere(sm.phase, null, { parent })) })
     } else if (!parent) {
       const z = sm.zone
       if (!z || z === 'general') {
@@ -378,7 +379,7 @@ export default function Schedule() {
     }
     // Right under a sheet or section with nothing open beneath it: also offer a task inside it.
     if (above && !firstChild && (above.kind === 'sheet' || above.kind === 'section')) {
-      items.push({ label: `Task inside “${[above.sheet_number, above.title].filter(Boolean).join(' ').slice(0, 30)}”`, run: () => void addHere(sm.phase, null, { parent: above }) })
+      items.push({ label: `Task inside “${[above.sheet_number, plainText(above.title)].filter(Boolean).join(' ').slice(0, 30)}”`, run: () => void addHere(sm.phase, null, { parent: above }) })
     }
     if (!items.length) items.push({ label: 'Task', run: () => at(addHere(sm.phase, null)) })
     return items
@@ -392,7 +393,7 @@ export default function Schedule() {
     return [
       { label: day ? `Add task on ${day}` : `Add task${where}`, run: () => void addHere(sp.phase, sp.date) },
       { label: day ? `Add milestone on ${day}` : `Add milestone${where}`, run: () => void addHere(sp.phase, sp.date, { milestone: true }) },
-      ...(holds ? [{ label: `Add task under “${task.title.slice(0, 28)}”`, run: () => void addHere(sp.phase, sp.date, { parent: task }) }] : []),
+      ...(holds ? [{ label: `Add task under “${plainText(task.title).slice(0, 28)}”`, run: () => void addHere(sp.phase, sp.date, { parent: task }) }] : []),
       ...(sp.phase ? [
         { label: `Add sheet${where}`, run: () => void addHead(sp.phase!, 'sheet') },
         { label: `Add spec section${where}`, run: () => void addHead(sp.phase!, 'section') },
@@ -404,12 +405,12 @@ export default function Schedule() {
       ] : []),
       ...(task ? [
         'sep' as const,
-        { label: `Open “${task.title.slice(0, 30)}”`, run: () => openTask(task) },
+        { label: `Open “${plainText(task.title).slice(0, 30)}”`, run: () => openTask(task) },
         { label: presented(task) ? 'Hide from presentation' : 'Show in presentation', run: () => togglePres(task) },
         { label: task.is_milestone ? 'Add meeting notes' : 'Add notes', run: () => void nh.add(task) },
         ...(nh.forTask(task).length ? [{ label: `Open notes (${nh.forTask(task).length})`, run: () => { const n = nh.latestFor(task); if (n) nh.open(n.id) } }] : []),
         { label: task.status === 'done' ? 'Mark not done' : 'Mark done', run: () => plan.patchTask(task, { status: task.status === 'done' ? 'todo' : 'done' }) },
-        { label: 'Delete', danger: true, run: () => { if (window.confirm(`Delete "${task.title}"?`)) void tasks.drop(task.id) } },
+        { label: 'Delete', danger: true, run: () => { if (window.confirm(`Delete "${plainText(task.title)}"?`)) void tasks.drop(task.id) } },
       ] : []),
     ]
   }

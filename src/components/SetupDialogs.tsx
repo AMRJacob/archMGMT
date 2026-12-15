@@ -1,3 +1,4 @@
+import Rich from './Rich.tsx'
 import { useState } from 'react'
 import Modal from './Modal.tsx'
 import { addDays, daysBetween, formatDate, nextMonday, shortDate } from '../lib/dates.ts'
@@ -329,7 +330,7 @@ export function PhaseSetupDialog({ phase, phases, rows: allRows, projectId, take
                       <input type="checkbox" checked={t.on} onChange={(e) => setTasks((ts) => ts.map((x) => (x.key === t.key ? { ...x, on: e.target.checked } : x)))} />
                       {t.milestone && <span className="diamond" style={mt ? { background: mt.color } : undefined} title={mt ? `${mt.label} milestone` : 'Milestone'} />}
                       <span>
-                        {t.title}
+                        <Rich text={t.title} />
                         {t.hint && <span className="pick-hint">{t.hint}</span>}
                         {t.checklist && t.on && <span className="pick-hint">{t.checklist.length} subtasks: {t.checklist.slice(0, 3).join(', ').toLowerCase()}…</span>}
                       </span>
@@ -361,7 +362,7 @@ export function PhaseSetupDialog({ phase, phases, rows: allRows, projectId, take
                           setCarry(next)
                         }} />
                         <span className="mono carry-no">{t.sheet_number || '—'}</span>
-                        <span>{t.title}<span className="pick-hint">{typeHint(t)}from {phaseName(t.phase_id)}</span></span>
+                        <span><Rich text={t.title} /><span className="pick-hint">{typeHint(t)}from {phaseName(t.phase_id)}</span></span>
                       </label>
                     </li>
                   ))}

@@ -1,3 +1,5 @@
+import { plainText } from '../lib/richText.ts'
+import Rich from './Rich.tsx'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
@@ -60,7 +62,7 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
     if (data) {
       for (const t of data.tasks) {
         if (!projects.some((p) => p.id === t.project_id)) continue
-        if (has(t.title, t.notes))
+        if (has(plainText(t.title), plainText(t.notes ?? '')))
           out.push({ key: `t${t.id}`, group: 'Tasks & sheets', title: t.title || 'Untitled', sub: [pname(t.project_id), data.phases.find((ph) => ph.id === t.phase_id)?.name].filter(Boolean).join(' · '),
             go: done(() => { select(t.project_id); navigate(`/overview?find=${t.id}`) }) })
       }
@@ -100,7 +102,7 @@ function SearchPalette({ onClose }: { onClose: () => void }) {
             <li key={h.key}>
               {(i === 0 || hits[i - 1].group !== h.group) && <div className="search-group">{h.group}</div>}
               <button className={i === at ? 'on' : ''} onMouseEnter={() => setAt(i)} onClick={h.go}>
-                <span className="search-title">{h.title}</span>
+                <span className="search-title"><Rich text={h.title} /></span>
                 {h.sub && <span className="muted small">{h.sub}</span>}
               </button>
             </li>

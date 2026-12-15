@@ -1,3 +1,4 @@
+import Rich from './Rich.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { addDays, daysBetween, parseISO, shortDate, today, toISO } from '../lib/dates.ts'
 import { mondayOf } from '../lib/workload.ts'
@@ -202,7 +203,7 @@ export default function PhoneTimeline({ phases, rows, people, colorOf, onOpen }:
                         <span className="ptl-title">
                           {r.is_milestone && <i className="ptl-dia-sm" />}
                           {r.status === 'done' && <span className="ptl-done">✓</span>}
-                          {r.kind === 'sheet' && r.sheet_number ? <span className="mono">{r.sheet_number} </span> : null}{r.title || 'Untitled'}
+                          {r.kind === 'sheet' && r.sheet_number ? <span className="mono">{r.sheet_number} </span> : null}{r.title ? <Rich text={r.title} /> : 'Untitled'}
                         </span>
                         <span className="ptl-meta">{range(r.start_date, r.due_date) || 'No dates'}{who && <b>{who}</b>}</span>
                       </div>

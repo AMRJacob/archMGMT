@@ -1,3 +1,5 @@
+import { plainText } from '../lib/richText.ts'
+import Rich from './Rich.tsx'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { addDays, daysBetween, parseISO, toISO, today } from '../lib/dates.ts'
 import type { Person, Phase, Task } from '../lib/types.ts'
@@ -70,7 +72,7 @@ function YearView({ items, today: t, onPickMonth, onPickDay }: {
                   if (d < mFirst || d > mLast) return <span key={d} />
                   const due = dueOn(d)
                   const ms = due.filter((x) => x.milestone)
-                  const tip = [...phases.filter((p) => p.start <= d && d <= p.end).map((p) => p.title), ...due.map((x) => `${x.milestone ? '◆' : '•'} ${x.title}`)].join('\n')
+                  const tip = [...phases.filter((p) => p.start <= d && d <= p.end).map((p) => p.title), ...due.map((x) => `${x.milestone ? '◆' : '•'} ${plainText(x.title)}`)].join('\n')
                   return (
                     <button key={d} className={`ym-day${d === t ? ' today' : ''}${d < t ? ' past' : ''}`} title={tip || undefined} onClick={() => onPickDay(d)}>
                       {parseISO(d).getUTCDate()}
@@ -292,13 +294,13 @@ export default function CalendarView({
               <div className="cal-items">
                 {placed.map((p) => p.kind === 'phase' ? (
                   <div key={p.id} className="cal-phase" style={{ gridColumn: `${p.col + 1} / span ${p.span}`, gridRow: p.lane + 1, background: p.color }}>
-                    {(!p.clippedL || p.col === 0) && <span>{p.title}</span>}
+                    {(!p.clippedL || p.col === 0) && <span><Rich text={p.title} /></span>}
                   </div>
                 ) : (
                   <button key={p.id} data-task={p.task?.id}
                     className={`cal-task${p.milestone ? ' milestone' : ''}${p.done ? ' done' : ''}${drag?.id === p.id && drag.moved ? ' lifted' : ''}${p.clippedL ? ' cl' : ''}${p.clippedR ? ' cr' : ''}`}
                     style={{ gridColumn: `${p.col + 1} / span ${p.span}`, gridRow: p.lane + 1, ['--c' as string]: p.color }}
-                    title={p.title}
+                    title={plainText(p.title)}
                     onPointerDown={(e) => {
                       if (e.button !== 0) return
                       e.preventDefault()
@@ -306,7 +308,7 @@ export default function CalendarView({
                       if (grab) { const d = { id: p.id, grab, over: grab, moved: false }; dragRef.current = d; setDrag(d) }
                     }}>
                     {p.milestone && p.task && <MilestoneMark task={p.task} />}
-                    <span className="cal-title">{p.title}</span>
+                    <span className="cal-title"><Rich text={p.title} /></span>
                     {!p.milestone && p.task && whoLabel(p.task, people) && <span className="cal-who">{whoLabel(p.task, people)}</span>}
                   </button>
                 ))}

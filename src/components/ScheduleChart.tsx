@@ -7,7 +7,7 @@ import type { ShownPhase } from '../lib/subphases.ts'
 import { STUDIO_CHART, type ChartColors } from '../lib/theme.ts'
 import { whoLabel } from '../lib/assignees.ts'
 import { MILESTONE_TYPES, milestoneColor, milestoneType } from '../lib/milestones.ts'
-import { wrapRuns, type Run } from '../lib/richText.ts'
+import { plainText, wrapRuns, type Run } from '../lib/richText.ts'
 
 /**
  * The project schedule as one self-contained SVG: header, timeline, phases, tasks, milestones.
@@ -104,24 +104,6 @@ function clipTo(text: string, fits: (s: string) => boolean): string {
   let t = text
   while (t.length > 1 && !fits(`${t}…`)) t = t.slice(0, -1)
   return `${t.trimEnd()}…`
-}
-
-/** Words onto lines that fit (a word too long for a line is cut), at most `most` lines (the last ends in "…"). */
-function wrapWords(text: string, fits: (s: string) => boolean, most: number): string[] {
-  const lines: string[] = []
-  let cur = ''
-  for (const w of text.split(/\s+/).filter(Boolean)) {
-    const next = cur ? `${cur} ${w}` : w
-    if (fits(next)) { cur = next; continue }
-    if (cur) lines.push(cur)
-    cur = fits(w) ? w : clipTo(w, fits)
-  }
-  if (cur) lines.push(cur)
-  if (lines.length <= most) return lines.length ? lines : ['']
-  // Too long: the last line carries on with the rest and is cut short with "…".
-  const kept = lines.slice(0, most)
-  kept[most - 1] = clipTo(lines.slice(most - 1).join(' '), fits)
-  return kept
 }
 
 function range(a: string, b: string) {
@@ -491,11 +473,14 @@ export default function ScheduleChart({
     const r = rightOf(t, t.start_date ?? t.due_date, t.due_date ?? t.start_date)
     return (x0 - 14) - (M + 30 + depthOf(t) * 14) - (r ? textWidth(r, 11, C.font) + 12 : 0) - 4
   }
-  const names = rows.map((r) => {
+  // (Names keep their **bold** and __underline__ marks; sheet and section names are already semibold.)
+  const names = rows.map((r): Run[][] => {
     if (r.kind !== 'task') return []
     const room = roomFor(r.task)
-    const fits = (x: string) => textWidth(x, 12.5, C.font) <= room
-    return wrapping ? wrapWords(nameOf(r.task), fits, 6) : [clipTo(nameOf(r.task), fits)]
+    const heavy = r.task.kind === 'sheet' || r.task.kind === 'section'
+    const w = (q: Run) => textWidth(q.t, 12.5, C.font, false, heavy || q.b) * (heavy && q.b ? 1.03 : 1)
+    const lines = wrapRuns(nameOf(r.task), w, room, wrapping ? 6 : 1)
+    return lines.length ? lines : [[]]
   })
   // Notes under the name, in smaller type across the same room, three lines at most (**bold** and __underline__ kept).
   const noteW = (q: Run) => textWidth(q.t, 11, C.font, true, q.b)
@@ -792,7 +777,13 @@ export default function ScheduleChart({
               style={editable ? { cursor: order?.moved ? 'grabbing' : onReorder ? 'grab' : 'pointer' } : undefined}
               onPointerDown={editable && onReorder ? (e) => startOrder(e, task) : undefined}
               onClick={editable && !onReorder ? () => onOpenTask?.(task) : undefined}>
-              {lines.length === 1 ? lines[0] : lines.map((l, k) => <tspan key={k} x={tx} dy={k ? LINE_H : 0}>{l}</tspan>)}
+              {lines.map((l, k) => (
+                <tspan key={k} x={tx} dy={k ? LINE_H : 0}>
+                  {l.map((q, j) => (q.b || q.u
+                    ? <tspan key={j} fontWeight={q.b ? (task.kind === 'sheet' || task.kind === 'section' ? 750 : 600) : undefined} textDecoration={q.u ? 'underline' : undefined}>{q.t}</tspan>
+                    : q.t))}
+                </tspan>
+              ))}
             </text>
             <text x={x0 - 14} y={cy + 4 - ((lines.length - 1) * LINE_H) / 2} fontSize={11} fill={C.muted} textAnchor="end">{right}</text>
             {noteLines[i].length > 0 && (
@@ -952,7 +943,7 @@ export default function ScheduleChart({
         const on = r.kind === 'phase' ? r.phase.client_visible : phaseOn && presented(r.task)
         const label = r.kind === 'phase'
           ? `${r.phase.name}: ${on ? 'shown in the presentation (click to hide)' : 'hidden from the presentation (click to show)'}`
-          : `${r.task.title}: ${on ? 'shown in the presentation (click to hide)' : !phaseOn ? 'its phase is hidden, so it is too (click the phase first)' : 'not in the presentation (click to show)'}`
+          : `${plainText(r.task.title)}: ${on ? 'shown in the presentation (click to hide)' : !phaseOn ? 'its phase is hidden, so it is too (click the phase first)' : 'not in the presentation (click to show)'}`
         return (
           <g key={`setup${i}`} className={`setup-row${on ? ' on' : ' off'}`} style={{ cursor: r.kind === 'task' && !phaseOn ? 'not-allowed' : 'pointer' }}
             onClick={() => { if (r.kind === 'phase') onTogglePhase?.(r.phase); else if (phaseOn) onTogglePresented?.(r.task) }}>

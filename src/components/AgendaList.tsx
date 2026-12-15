@@ -1,3 +1,5 @@
+import { plainText } from '../lib/richText.ts'
+import Rich from './Rich.tsx'
 import { useState, type CSSProperties } from 'react'
 import { addDays, shortDate, today } from '../lib/dates.ts'
 import { mondayOf } from '../lib/workload.ts'
@@ -67,14 +69,14 @@ export default function AgendaList({ tasks, tree, phases, people, palette, onTog
             {groups.get(k)!.sort(byDate).map((t) => {
               const head = headOf(tree, tree.byId.get(t.id) ?? t)
               const who = people.filter((p) => assigneesOf(t).includes(p.id))
-              const where = [t.phase_id ? nameOf.get(t.phase_id) : null, head && head.id !== t.id ? [head.sheet_number, head.title].filter(Boolean).join(' ') : null].filter(Boolean).join(' · ')
+              const where = [t.phase_id ? nameOf.get(t.phase_id) : null, head && head.id !== t.id ? [head.sheet_number, plainText(head.title)].filter(Boolean).join(' ') : null].filter(Boolean).join(' · ')
               return (
                 <li key={t.id} className={`agenda-row${t.status === 'done' ? ' done' : ''}`} style={{ '--pc': t.phase_id ? colorOf.get(t.phase_id) : '#bbb' } as CSSProperties}>
                   {t.is_milestone
                     ? <span className="diamond agenda-diamond" />
                     : <button className={`tick ${t.status}`} aria-label={t.status === 'done' ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(t)}>{t.status === 'done' ? '✓' : ''}</button>}
                   <button className="agenda-main" onClick={() => onOpen(t)}>
-                    <span className="agenda-title">{t.kind === 'sheet' && t.sheet_number ? <span className="mono">{t.sheet_number} </span> : null}{t.title || 'Untitled'}</span>
+                    <span className="agenda-title">{t.kind === 'sheet' && t.sheet_number ? <span className="mono">{t.sheet_number} </span> : null}{t.title ? <Rich text={t.title} /> : 'Untitled'}</span>
                     {where && <span className="agenda-where">{where}</span>}
                   </button>
                   <span className="agenda-when">

@@ -1,3 +1,4 @@
+import { plainText } from './richText.ts'
 import type { Phase, Task } from './types.ts'
 import { sheetTypeById } from './sheetTypes.ts'
 
@@ -81,10 +82,10 @@ export function carryRows(source: Task, phase: Phase, opts: { sortOrder: number;
 }
 
 /** A sheet's type for a hint line, unless its name already says it. */
-export const typeHint = (t: Task) => { const n = sheetTypeById(t.sheet_type)?.name; return n && n !== t.title ? `${n} · ` : '' }
+export const typeHint = (t: Task) => { const n = sheetTypeById(t.sheet_type)?.name; return n && n !== plainText(t.title) ? `${n} · ` : '' }
 
 const numKey = (s: string | null | undefined) => (s ?? '').replace(/[\s._-]+/g, '').toUpperCase()
-const nameKey = (s: string | null | undefined) => (s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+const nameKey = (s: string | null | undefined) => plainText(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 
 /** Other sheets in the same phase as a sheet that have the same number, and the same name. */
 export interface SheetDup { number: Task[]; name: Task[] }
@@ -116,7 +117,7 @@ export function clashesWith(tasks: Iterable<Task>, phaseId: string | null | unde
 }
 
 /** "A102 Floor plan" */
-export const sheetLabel = (t: Pick<Task, 'sheet_number' | 'title'>) => `${t.sheet_number ?? ''} ${t.title}`.trim()
+export const sheetLabel = (t: Pick<Task, 'sheet_number' | 'title'>) => `${t.sheet_number ?? ''} ${plainText(t.title)}`.trim()
 
 /** One line describing a sheet's duplicates, or null. */
 export function dupText(d: SheetDup | undefined): string | null {

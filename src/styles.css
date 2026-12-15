@@ -2078,9 +2078,14 @@ tr.hidden-project td { opacity: 0.6; }
 .xp-split-hint .btn { margin-left: 6px; padding: 1px 8px; font-size: 11.5px; }
 
 /* Description boxes: B / U buttons above the text (they wrap the selection in **bold** or __underline__ marks). */
-.fmt-field { display: flex; flex-direction: column; gap: 2px; }
 .fmt-bar { display: flex; align-items: center; gap: 2px; }
 .fmt-btn { min-width: 24px; height: 22px; padding: 0 6px; border: 1px solid var(--line, #ddd); border-radius: 5px; background: transparent;
   color: var(--ink); font-size: 12.5px; line-height: 1; cursor: pointer; }
 .fmt-btn:hover { background: var(--subtle, rgba(0,0,0,.05)); }
-.fmt-hint { margin-left: 6px; font-size: 11px; color: var(--muted); }
+
+/* Task names with **bold** / __underline__ marks: shown styled until clicked, then edited as text. */
+.rich-view { display: block; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rich-b { font-weight: 700; }
+.fmt-line { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.fmt-line > input { flex: 1; min-width: 0; }
+.fmt-line .fmt-bar { flex: none; }

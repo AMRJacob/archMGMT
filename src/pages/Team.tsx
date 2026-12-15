@@ -1,3 +1,5 @@
+import { plainText } from '../lib/richText.ts'
+import Rich from '../components/Rich.tsx'
 import { Fragment, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, DateField, SelectField, TextField } from '../components/fields.tsx'
@@ -81,7 +83,7 @@ export default function Team() {
     const run = load.active.get(p.id)?.get(w) ?? []
     const dueHere = load.due.get(p.id)?.get(w) ?? []
     const off = daysOff(p, w, timeOff.rows)
-    const name = (t: Task) => `${t.title} (${projectMap.get(t.project_id)?.name ?? ''})`
+    const name = (t: Task) => `${plainText(t.title)} (${projectMap.get(t.project_id)?.name ?? ''})`
     return [
       `Week of ${shortDate(w)}: ${levelLabel(lv)}`,
       off ? `${off} day${off === 1 ? '' : 's'} off` : '',
@@ -216,7 +218,7 @@ export default function Team() {
                                   {openTasks(p.id).slice(0, 8).map((t) => (
                                     <li key={t.id}>
                                       {t.is_milestone ? <span className="diamond" /> : <span className={`effort e${t.effort ?? 2}`} title={effortLabel(t)}><i /><i /><i /></span>}
-                                      <span className="strong">{t.title}</span>
+                                      <span className="strong"><Rich text={t.title} /></span>
                                       <span className="muted"> · {projectMap.get(t.project_id)?.name ?? ''}</span>
                                       <span className="muted right">{t.due_date ? `Due ${formatDate(t.due_date)}` : ''}</span>
                                     </li>

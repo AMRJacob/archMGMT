@@ -111,3 +111,6 @@ export function wrapRuns(text: string, width: (r: Run) => number, room: number, 
   kept[most - 1] = cut(lines.slice(most - 1).reduce((a, l) => join(a, l), [] as Run[]))
   return kept
 }
+
+/** Whether text has any **bold** or __underline__ marks in it. */
+export const hasMarks = (text: string | null | undefined) => Boolean(text) && parseRuns(text!).some((r) => r.b || r.u)
