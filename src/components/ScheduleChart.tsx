@@ -154,7 +154,7 @@ export default function ScheduleChart({
   /** Very light shading on every other task row. */
   stripes?: boolean
   /** Working view on screen: little arrows to open and close phases, and anything with something under it. */
-  fold?: { phaseOpen: (id: string) => boolean; togglePhase: (id: string) => void; toggleTask: (t: Task) => void }
+  fold?: { phaseOpen: (id: string) => boolean; shown?: (id: string) => boolean; togglePhase: (id: string) => void; toggleTask: (t: Task) => void }
   /** Phase colours worked out from all of the project's phases (phases can be left out here when subphases are hidden). */
   phaseColorOf?: Map<string, string>
   /** Tick detail to use instead of the one worked out from the window's length (exports split into pages). */
@@ -242,12 +242,21 @@ export default function ScheduleChart({
     return 'general'
   }
   const rows: Row[] = []
+  // Closed by hand (working view): a parent phase closed hides its subphases' rows; their milestones show under it.
+  const folded = (p: Phase) => !pres && fold && !fold.phaseOpen(p.id)
+  const closedParent = (p: Phase): boolean => {
+    const par = p.parent_id ? sorted.find((q) => q.id === p.parent_id) : undefined
+    return Boolean(par && (folded(par) || closedParent(par)))
+  }
   sorted.forEach((phase, i) => {
     if (pres && !phase.client_visible) return
+    if (!pres && closedParent(phase)) return
     const color = palette[i]
     rows.push({ kind: 'phase', phase, color })
+    const inPhase = (t: Task) => t.phase_id === phase.id
+      || Boolean(folded(phase) && t.is_milestone && t.phase_id && sorted.some((q) => q.id === t.phase_id && q.parent_id === phase.id))
     const list = tasks
-      .filter((t) => t.phase_id === phase.id && (!pres || presented(t)))
+      .filter((t) => inPhase(t) && (!pres || presented(t)))
       .sort(keepOrder ? () => 0 : byStart)
     if (pres || !zones) list.forEach((task) => rows.push({ kind: 'task', task, color }))
     else {

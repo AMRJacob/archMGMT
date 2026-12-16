@@ -179,7 +179,14 @@ export default function Schedule() {
   // Working view timeline: opened to the detail level, then as the arrows have set each phase and branch.
   const foldOpen = folds.pid === project.id ? folds.open : {}
   const toShownPhase = shownPhaseId(phases.rows)
-  const phaseIsOpen = (id: string) => foldOpen[`phase:${id}`] ?? level > 0
+  // A phase is open by its own arrow (or the detail level) and, for a subphase, only while its parent is open too:
+  // closing a parent closes everything in it.
+  const phaseIsOpen = (id: string): boolean => {
+    const own = foldOpen[`phase:${id}`] ?? level > 0
+    const parent = phases.rows.find((p) => p.id === id)?.parent_id
+    return own && (!parent || phaseIsOpen(parent))
+  }
+  const phaseOwnOpen = (id: string) => foldOpen[`phase:${id}`] ?? level > 0
   const foldedRows: ShownTask[] = rollUp(phases.rows, visibleWithFolds(tree, level, (id) => foldOpen[id],
     (pid) => { const sp = toShownPhase(pid); return sp ? phaseIsOpen(sp) : true })
     .filter((v) => !workApplies || passesWork(tree, v.task, work))
@@ -187,8 +194,9 @@ export default function Schedule() {
   const setFold = (key: string, open: boolean) =>
     setFolds({ pid: project.id, open: { ...foldOpen, [key]: open } })
   const fold = {
-    phaseOpen: phaseIsOpen,
-    togglePhase: (id: string) => setFold(`phase:${id}`, !phaseIsOpen(id)),
+    phaseOpen: phaseOwnOpen,
+    shown: phaseIsOpen,
+    togglePhase: (id: string) => setFold(`phase:${id}`, !phaseOwnOpen(id)),
     toggleTask: (t: Task) => setFold(t.id, (t as ShownTask)._fold !== 'open'),
   }
   const chartRows: ShownTask[] = mode === 'presentation'
@@ -246,7 +254,7 @@ export default function Schedule() {
           <div className="pm-label" title={workOff ? workWhy : 'Milestones always show'}>Show</div>
           {workLabels.map(([w, label, hint]) => (
             <label key={w} className={`pm-item check${workOff ? ' muted' : ''}`} title={workOff ? workWhy : hint}>
-              <input type="radio" name="view-work" checked={work === w} disabled={workOff} onChange={() => setWork(w)} />
+              <input type="radio" name="view-work" checked={work === w} disabled={workOff} onChange={() => { setWork(w); setFolds({ pid: project.id, open: {} }) }} />
               {label}
             </label>
           ))}
