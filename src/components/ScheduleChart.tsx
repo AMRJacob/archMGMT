@@ -510,12 +510,12 @@ export default function ScheduleChart({
     const lines = wrapRuns(nameOf(r.task), w, room, wrapping ? 6 : 1)
     return lines.length ? lines : [[]]
   })
-  // Notes under the name, in smaller type across the same room, three lines at most (**bold** and __underline__ kept).
+  // Notes under the name, in smaller type across the same room, in full (**bold** and __underline__ kept).
   const noteW = (q: Run) => textWidth(q.t, 11, C.font, true, q.b)
   const noteLines = rows.map((r): Run[][] => {
     if (!notes || r.kind !== 'task' || !r.task.notes?.trim()) return []
     const room = roomFor(r.task)
-    return wrapRuns(r.task.notes.trim(), noteW, room, 3)
+    return wrapRuns(r.task.notes.trim(), noteW, room, 100) // the whole description, however long
   })
   /** The name block's height: the bar and dates line up with it, the notes sit below. */
   const nameH = rows.map((r, i) => r.kind === 'task' ? ROW_TASK + (names[i].length - 1) * LINE_H : 0)

@@ -2153,3 +2153,6 @@ tr.hidden-project td { opacity: 0.6; }
 .vf-type .diamond { width: 8px; height: 8px; transform: rotate(45deg); display: inline-block; }
 .vf-reset { font-size: 12px; }
 .vf-note { flex-basis: 100%; margin-top: -4px; }
+
+/* Description boxes grow with their text (no scrolling inside a two-line box). */
+.fmt-field > textarea { field-sizing: content; min-height: 3.2em; max-height: 60vh; resize: vertical; }
