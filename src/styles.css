@@ -2125,3 +2125,31 @@ tr.hidden-project td { opacity: 0.6; }
 .xp-border-row input[type=range] { width: 130px; }
 .xp-border-val { min-width: 42px; font-weight: 500; color: var(--ink); font-size: 12.5px; }
 .xp-controls label.xp-today { flex-direction: row; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; color: var(--ink); align-self: flex-end; padding-bottom: 6px; }
+
+/* The schedule's filters: one row of sliders and checkboxes (no menus), the same in both timeline views. */
+.vf-row { padding: 4px 0 2px; }
+.vf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; font-size: 12.5px; }
+.vf-group { display: flex; align-items: center; gap: 10px; }
+.vf-label { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.vf-check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; color: var(--ink); }
+.vf-check input { margin: 0; accent-color: var(--accent); }
+.vf-display { padding-left: 18px; border-left: 1px solid var(--line); gap: 14px; }
+.vf-slider { position: relative; width: 190px; height: 30px; outline: none; flex: none; }
+.vf-slider.off { opacity: .45; }
+.vf-slider:focus-visible .vf-track { box-shadow: 0 0 0 2px var(--accent-soft); }
+.vf-track { position: absolute; left: 22px; right: 22px; top: 7px; height: 3px; border-radius: 2px; background: var(--line-strong); }
+.vf-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); transition: width .15s; }
+.vf-stop { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px;
+  background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted); font-size: 11px; line-height: 1; }
+.vf-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--panel); border: 2px solid var(--line-strong); margin-top: 2px; transition: all .15s; }
+.vf-stop.past .vf-dot { background: var(--accent); border-color: var(--accent); }
+.vf-stop.on .vf-dot { width: 13px; height: 13px; margin-top: 0; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.vf-stop.on { color: var(--ink); font-weight: 600; }
+.vf-name { white-space: nowrap; }
+.vf-types { display: inline-flex; gap: 2px; }
+.vf-type { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 5px; background: none; cursor: pointer; opacity: .3; }
+.vf-type.on { opacity: 1; }
+.vf-type:hover { border-color: var(--line-strong); }
+.vf-type .diamond { width: 8px; height: 8px; transform: rotate(45deg); display: inline-block; }
+.vf-reset { font-size: 12px; }
+.vf-note { flex-basis: 100%; margin-top: -4px; }

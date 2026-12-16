@@ -892,6 +892,24 @@ export default function ScheduleChart({
         const done = task.status === 'done'
         const cy = ry + nameH[i] / 2
         const [ts, te] = taskDates(task)
+        if ((!ts || !te) && task.kind === 'item') {
+          // A checklist line with no dates of its own: a faint bar across its parent's dates.
+          let up = task.parent_id ? byId.get(task.parent_id) : undefined
+          let span: [string | null, string | null] = [null, null]
+          for (let n = 0; up && n < 8; n++) {
+            span = taskDates(up)
+            if (span[0] && span[1]) break
+            up = up.parent_id ? byId.get(up.parent_id) : undefined
+          }
+          if (!span[0] || !span[1]) return null
+          const fx = x(span[0]), fw = Math.max(3, xEnd(span[1]) - fx)
+          return (
+            <g key={`b${i}`} pointerEvents="none">
+              <title>{`${plainText(task.title)}: no dates of its own (shown across ${shortDate(span[0])} – ${shortDate(span[1])})`}</title>
+              <rect x={fx} y={cy - 3} width={fw} height={6} rx={2} fill={r.color} opacity={done ? 0.12 : 0.22} />
+            </g>
+          )
+        }
         if (!ts || !te) {
           // Not placed yet: the whole row is the place to click.
           if (!editable || pres || (task as ShownTask)._rolled) return null

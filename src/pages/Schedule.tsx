@@ -6,8 +6,9 @@ import CalendarView from '../components/CalendarView.tsx'
 import ScheduleChart, { CHART_RIGHT, DEFAULT_BORDER, DEFAULT_LABEL, EXPORT_W, MAX_BORDER, MIN_BORDER, chartX0, clampLabel, drawingWidth, type ChartMode, type ChartSeam, type ChartSpot } from '../components/ScheduleChart.tsx'
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.tsx'
 import { kindUnder, moveTo } from '../lib/treeEdit.ts'
-import { isPresented, ruleMatch, rulesOf, togglePresented, type PresentationRules } from '../lib/presentation.ts'
-import PresentationFilter from '../components/PresentationFilter.tsx'
+import { isPresented, presFilter, ruleMatch, rulesOf, togglePresented, type PresentationRules } from '../lib/presentation.ts'
+import ViewFilterBar from '../components/ViewFilterBar.tsx'
+import { parseFilter, passes, placeOf, presentedRows, PRESENTATION_DEFAULT, visibleByFilter, WORKING_DEFAULT, type ViewFilter } from '../lib/viewFilter.ts'
 import { chartColors, useTheme } from '../lib/theme.ts'
 import TaskEditor from '../components/TaskEditor.tsx'
 import { useNotes } from '../lib/useNotes.tsx'
@@ -28,8 +29,7 @@ import { deletePhaseQuestion, phaseContents } from '../lib/phaseWork.ts'
 import { useProjectPlan } from '../lib/useProjectPlan.ts'
 import { displayPhases, rollUp, shownPhaseId, showsSubphases } from '../lib/subphases.ts'
 import { mondayOf } from '../lib/workload.ts'
-import { asShown, buildTree, DETAIL_LEVELS, movedBy, passesWork, workGroupOf, visibleAtLevel, visibleWithFolds, type DetailLevel, type ShownTask, type WorkFilter } from '../lib/tree.ts'
-import { Pop } from '../components/TaskChips.tsx'
+import { asShown, buildTree, movedBy, workGroupOf, type ShownTask } from '../lib/tree.ts'
 
 type View = 'list' | 'timeline' | 'calendar' | 'board'
 type Zoom = 'all' | '12' | '6' | '3'
@@ -75,9 +75,8 @@ export default function Schedule() {
   const [notesStr, setNotesStr] = useSaved<'on' | 'off'>('archmgmt.timelineNotes', 'off')
   // Working view: long task names wrap so they can be read in full (each person's own choice).
   const [wrapStr, setWrapStr] = useSaved<'on' | 'off'>('archmgmt.timelineWrap', 'off')
-  const [levelStr, setLevelStr] = useSaved<'0' | '1' | '2' | '3'>('archmgmt.detailLevel', '2')
-  // (A level saved before views were removed can be 3; that's now the top, 2.)
-  const level = Math.min(2, Number(levelStr)) as DetailLevel
+  // The working view's filters (each person's own); the presentation view's are saved on the project.
+  const [filterStr, setFilterStr] = useSaved<string>('archmgmt.viewFilter', '')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [newTaskId, setNewTaskId] = useState<string | null>(null)
   const [phaseEdit, setPhaseEdit] = useState<string | null>(null)
@@ -95,7 +94,6 @@ export default function Schedule() {
   const [previewing, setPreviewing] = useState(false)
   const brandPalettes = useRows<BrandPalette>('brand_palettes')
   const [setup, setSetup] = useSaved<'on' | 'off'>('archmgmt.presSetup', 'off')
-  const [work, setWork] = useSaved<WorkFilter>('archmgmt.workFilter', 'all')
   // The last thing added here, so we can say so when the current filters hide it.
   const [justAdded, setJustAdded] = useState<string | null>(null)
   const [dayMarks, setDayMarks] = useSaved<'on' | 'off'>('archmgmt.dayMarks', 'on')
@@ -150,47 +148,46 @@ export default function Schedule() {
 
   const editing = tasks.rows.find((t) => t.id === editingId) ?? null
 
-  // What each view shows at the chosen detail level. Parents carry their children's dates.
+  // What each view shows, by the filters. Parents carry their children's dates.
   const tree = buildTree(tasks.rows)
-  // Show: everything, only general tasks (sheets and their views filtered out), or only sheets. Milestones always show.
-  // The filter only means something when the project has more than one kind of work (general, sheets, manual).
-  const kindsHere = new Set(tasks.rows.filter((t) => !t.is_milestone && t.kind !== 'item').map((t) => workGroupOf(tree, t)))
-  const workApplies = level > 0 && kindsHere.size > 1
-  const shown = visibleAtLevel(tree, level).filter((v) => !workApplies || passesWork(tree, v.task, work))
+  const parentOf = (id: string) => tree.byId.get(id)
+  const workFilter = parseFilter(filterStr, WORKING_DEFAULT)
   // Subphases: views get the phases as shown (a parent with "Show subphases" off holds its subphases' work), and the
   // rows they draw are copies moved to that phase. Edits go to the real rows (real()), so nothing is saved by this.
   const shownPhases = displayPhases(phases.rows)
   // Where adds land: phases as shown, minus parents whose subphases show (their subphases take the work).
   const addPhases = shownPhases.filter((p) => !(p._kids && showsSubphases(p)))
-  const treeRows: ShownTask[] = rollUp(phases.rows, shown.map((v) => asShown(tree, v.task, v.depth)))
-  const frontierRows: ShownTask[] = rollUp(phases.rows, shown.filter((v) => v.frontier).map((v) => asShown(tree, v.task, v.depth)))
   const real = (t: Task) => tree.byId.get(t.id) ?? t
 
-  // Presentation view: rules (milestones, sheets, top-level tasks) plus hand-picked items, minus hidden ones.
+  // Presentation view: its filters plus hand-picked items, minus hidden ones.
   const rules = rulesOf(project)
   const setRules = (r: PresentationRules) => void patchProject(project.id, { presentation: r })
-  const presented = (t: Task) => isPresented(rules, real(t))
+  const presFilt = presFilter(rules)
+  const presented = (t: Task) => isPresented(rules, real(t), parentOf)
   const togglePres = (t: Task) => {
-    const c = togglePresented(rules, real(t))
+    const c = togglePresented(rules, real(t), parentOf)
     if (c.task) plan.patchTask(real(t), c.task)
     if (c.rules) setRules(c.rules)
   }
-  // Presentation view has its own Show rules, so the Detail slider and the General Tasks / Sheets filter don't apply.
-  // Working view timeline: opened to the detail level, then as the arrows have set each phase and branch.
+  // Working view timeline: the filters, then as the arrows have set each phase and branch (until the filters change).
   const foldOpen = folds.pid === project.id ? folds.open : {}
   const toShownPhase = shownPhaseId(phases.rows)
-  // A phase is open by its own arrow (or the detail level) and, for a subphase, only while its parent is open too:
-  // closing a parent closes everything in it.
+  const anyWork = workFilter.tasks > 0 || workFilter.sheets || workFilter.specs
+  // Zones (General Tasks / Sheets / Project Manual) only when more than one kind of work shows.
+  const mixed = [workFilter.tasks > 0, workFilter.sheets, workFilter.specs].filter(Boolean).length > 1
+  const phaseOwnOpen = (id: string) => foldOpen[`phase:${id}`] ?? anyWork
+  // A subphase is open only while its parent is open too: closing a parent closes everything in it.
   const phaseIsOpen = (id: string): boolean => {
-    const own = foldOpen[`phase:${id}`] ?? level > 0
     const parent = phases.rows.find((p) => p.id === id)?.parent_id
-    return own && (!parent || phaseIsOpen(parent))
+    return phaseOwnOpen(id) && (!parent || phaseIsOpen(parent))
   }
-  const phaseOwnOpen = (id: string) => foldOpen[`phase:${id}`] ?? level > 0
-  const foldedRows: ShownTask[] = rollUp(phases.rows, visibleWithFolds(tree, level, (id) => foldOpen[id],
+  const foldedRows: ShownTask[] = rollUp(phases.rows, visibleByFilter(tree, workFilter, (id) => foldOpen[id],
     (pid) => { const sp = toShownPhase(pid); return sp ? phaseIsOpen(sp) : true })
-    .filter((v) => !workApplies || passesWork(tree, v.task, work))
     .map((v) => ({ ...asShown(tree, v.task, v.depth), _fold: v.fold })))
+  // Calendar, board and list: the same filters (the lowest shown row of each branch).
+  const shown = visibleByFilter(tree, workFilter)
+  const treeRows: ShownTask[] = rollUp(phases.rows, shown.map((v) => asShown(tree, v.task, v.depth)))
+  const frontierRows: ShownTask[] = rollUp(phases.rows, shown.filter((v) => v.frontier).map((v) => asShown(tree, v.task, v.depth)))
   const setFold = (key: string, open: boolean) =>
     setFolds({ pid: project.id, open: { ...foldOpen, [key]: open } })
   const fold = {
@@ -200,8 +197,11 @@ export default function Schedule() {
     toggleTask: (t: Task) => setFold(t.id, (t as ShownTask)._fold !== 'open'),
   }
   const chartRows: ShownTask[] = mode === 'presentation'
-    ? rollUp(phases.rows, visibleAtLevel(tree, 2).map((v) => asShown(tree, v.task, 0)))
+    ? rollUp(phases.rows, presentedRows(tree, presented).map((v) => asShown(tree, v.task, v.depth)))
     : foldedRows
+  /** New filters start the arrows over (hand-set folds last only until the filters change). */
+  const setWorkFilter = (f: ViewFilter) => { setFilterStr(JSON.stringify(f)); setFolds({ pid: project.id, open: {} }) }
+  const setPresFilter = (f: ViewFilter) => setRules({ ...rules, filter: f })
   /** A drag on a shown copy: whole branches move together; plain tasks take the new dates. */
   const moveShown = (t: ShownTask, s: string | null, d: string | null) => {
     if (t._rolled) plan.shiftTask(real(t), movedBy(t, s, d))
@@ -216,88 +216,51 @@ export default function Schedule() {
   }
   const openTask = (t: Task) => { setEditingId(t.id); setNewTaskId(null) }
 
-  // Grey out the filters wherever they'd do nothing:
-  //  - Presentation view (timeline) has its own Show rules, so neither the Detail slider nor the work filter applies.
-  //  - The General Tasks / Sheets filter does nothing at Detail "Phases" (only phases and milestones show) or
-  //    when the project has no sheets.
-  const levelOff = view === 'timeline' && mode === 'presentation' && !phone
-  const workOff = levelOff || level === 0 || kindsHere.size < 2
-  const workWhy = levelOff ? 'Presentation view uses its own Show rules (on the left); switch to Working view to use this.'
-    : level === 0 ? 'Only phases and milestones show at this detail level, so there are no tasks or sheets to filter.'
-    : kindsHere.size < 2 ? 'This project has only one kind of work so far, so there’s nothing to filter.' : undefined
-  // In presentation view neither control ever applies, so they're left out; elsewhere they're greyed out when idle.
-  const workLabels: [WorkFilter, string, string][] = [
-    ['all', 'All work', 'Tasks, sheets and specs'],
-    ['tasks', 'Tasks only', 'General tasks'],
-    ['sheets', 'Sheets only', 'Drawing sheets'],
-    ['manual', 'Specs only', 'Project manual sections'],
+  // The filters, in a row above the schedule (no menus). Same in both timeline views; each keeps its own settings.
+  const presNow = view === 'timeline' && mode === 'presentation' && !phone
+  const pickedCount = tasks.rows.filter((t) => t.client_visible && !ruleMatch(rules, t, parentOf)).length
+  const hiddenPhaseCount = phases.rows.filter((p) => !p.client_visible).length
+  const presNote = presNow ? (
+    <>
+      {[pickedCount ? `${pickedCount} added by hand` : '', rules.hidden.length ? `${rules.hidden.length} hidden by hand` : '',
+        hiddenPhaseCount ? `${hiddenPhaseCount} phase${hiddenPhaseCount === 1 ? '' : 's'} hidden` : ''].filter(Boolean).join(' · ')}
+      {rules.hidden.length > 0 && <> <button className="linkbtn" onClick={() => setRules({ ...rules, hidden: [] })}>Unhide all</button></>}
+    </>
+  ) : null
+  const display = view !== 'timeline' || phone ? undefined : presNow ? [
+    { label: 'Wrap long names', on: Boolean(rules.wrap), set: (v: boolean) => setRules({ ...rules, wrap: v }), hint: 'Long names wrap onto more lines (presentation view, for everyone on the project, and exports)' },
+    { label: 'Task descriptions', on: Boolean(rules.notes), set: (v: boolean) => setRules({ ...rules, notes: v }), hint: 'Each task’s description under its name (presentation view, for everyone, and exports)' },
+    { label: 'Shade alternate rows', on: Boolean(rules.stripes), set: (v: boolean) => setRules({ ...rules, stripes: v }), hint: 'Very light shading on every other row (for everyone on the project, and in exports)' },
+    { label: 'Today line', on: todayStr === 'on', set: (v: boolean) => setTodayStr(v ? 'on' : 'off'), hint: 'The dashed line marking today, on the timeline and in exports. Just for you.' },
+  ] : [
+    { label: 'Wrap long names', on: wrapStr === 'on', set: (v: boolean) => setWrapStr(v ? 'on' : 'off'), hint: 'Long task names wrap onto more lines so they can be read in full. Just for you.' },
+    { label: 'Task descriptions', on: notesStr === 'on', set: (v: boolean) => setNotesStr(v ? 'on' : 'off'), hint: 'Each task’s description under its name. Just for you.' },
+    { label: 'Shade alternate rows', on: Boolean(rules.stripes), set: (v: boolean) => setRules({ ...rules, stripes: v }), hint: 'Very light shading on every other row (for everyone on the project, and in exports)' },
+    { label: 'Today line', on: todayStr === 'on', set: (v: boolean) => setTodayStr(v ? 'on' : 'off'), hint: 'The dashed line marking today, on the timeline and in exports. Just for you.' },
   ]
-  const levelName = DETAIL_LEVELS.find((l) => l.value === level)?.label ?? ''
-  const workName = workLabels.find(([w]) => w === work)?.[1] ?? ''
-  const rowsHere = view === 'timeline' && mode === 'working' && !phone
-  // One menu for what the views show: how far everything is expanded, which kind of work, and (working timeline)
-  // how rows look. Milestones always show. In the presentation view its own Show rules apply instead.
-  const levelControl = levelOff ? null : (
-    <Pop className="filter-pop view-pop" align="right" title="What to show, how far to expand it, and how rows look"
-      label={<span className="filter-chip on">View: {levelName}{work !== 'all' && !workOff ? `, ${workName.toLowerCase()}` : ''} ▾</span>}>
-      {() => (
-        <>
-          <div className="pm-label" title="Expands or collapses everything to this level; the arrows on the timeline then open or close one at a time">Expand</div>
-          {DETAIL_LEVELS.map((l) => (
-            <label key={l.value} className="pm-item check" title={l.hint}>
-              <input type="radio" name="view-expand" checked={level === l.value}
-                onChange={() => { setLevelStr(String(l.value) as '0' | '1' | '2'); setFolds({ pid: project.id, open: {} }) }} />
-              {l.label}
-            </label>
-          ))}
-          <div className="pm-sep" />
-          <div className="pm-label" title={workOff ? workWhy : 'Milestones always show'}>Show</div>
-          {workLabels.map(([w, label, hint]) => (
-            <label key={w} className={`pm-item check${workOff ? ' muted' : ''}`} title={workOff ? workWhy : hint}>
-              <input type="radio" name="view-work" checked={work === w} disabled={workOff} onChange={() => { setWork(w); setFolds({ pid: project.id, open: {} }) }} />
-              {label}
-            </label>
-          ))}
-          {rowsHere && (
-            <>
-              <div className="pm-sep" />
-              <div className="pm-label">Display</div>
-              <label className="pm-item check" title="Long task names wrap onto more lines so they can be read in full. Just for you.">
-                <input type="checkbox" checked={wrapStr === 'on'} onChange={(e) => setWrapStr(e.target.checked ? 'on' : 'off')} />
-                Wrap long names
-              </label>
-              <label className="pm-item check" title="Each task's notes (its description in the task panel), under its name. Just for you.">
-                <input type="checkbox" checked={notesStr === 'on'} onChange={(e) => setNotesStr(e.target.checked ? 'on' : 'off')} />
-                Notes under names
-              </label>
-              <label className="pm-item check" title="Very light shading on every other row (for everyone on the project, and in exports)">
-                <input type="checkbox" checked={Boolean(rules.stripes)} onChange={(e) => setRules({ ...rules, stripes: e.target.checked })} />
-                Shade alternate rows
-              </label>
-              <label className="pm-item check" title="The dashed line marking today, on the timeline and in PDF / PNG exports. Just for you.">
-                <input type="checkbox" checked={todayStr === 'on'} onChange={(e) => setTodayStr(e.target.checked ? 'on' : 'off')} />
-                Today line
-              </label>
-            </>
-          )}
-        </>
-      )}
-    </Pop>
-  )
+  const filterBar = presNow
+    ? <ViewFilterBar filter={presFilt} onChange={setPresFilter} defaults={PRESENTATION_DEFAULT} display={display} note={presNote} />
+    : <ViewFilterBar filter={workFilter} onChange={setWorkFilter} defaults={WORKING_DEFAULT} display={display} />
+
   // A just-added item the current view hides: say why, with a one-click way to show it.
   const hiddenNote = (() => {
     const t = justAdded ? tasks.rows.find((x) => x.id === justAdded) : null
     if (!t) return null
     const showing = view === 'timeline' ? chartRows : frontierRows
-    const presOff = view === 'timeline' && mode === 'presentation'
     const ph = phases.rows.find((p) => p.id === t.phase_id)
-    const inView = showing.some((r) => r.id === t.id) && (!presOff || (presented(t) && (!ph || ph.client_visible)))
+    const inView = showing.some((r) => r.id === t.id) && (!presNow || (presented(t) && (!ph || ph.client_visible)))
     if (inView) return null
     const kindWord = t.is_milestone ? 'milestone' : t.kind === 'sheet' ? 'sheet' : t.kind === 'section' ? 'spec section' : 'task'
     let why = '', fix: (() => void) | null = null, fixLabel = 'Show it'
-    if (presOff) { why = 'the presentation view only shows what’s chosen for the client'; fix = () => setMode('working'); fixLabel = 'Switch to working view' }
-    else if (!passesWork(tree, t, work)) { why = `the Show filter is set to ${work === 'tasks' ? 'General Tasks' : work === 'sheets' ? 'Sheets' : 'Project Manual'}`; fix = () => setWork('all') }
-    else if (level < 2) { why = `View is opened to “${DETAIL_LEVELS.find((l) => l.value === level)?.label}”`; fix = () => setLevelStr('2') }
+    if (presNow) { why = 'the presentation view only shows what’s chosen for the client'; fix = () => setMode('working'); fixLabel = 'Switch to working view' }
+    else if (!passes(workFilter, t, parentOf)) {
+      why = 'the filters above leave it out'
+      const pl = placeOf(t, parentOf), st = Math.min(2, pl.stop) as 0 | 1 | 2
+      fix = () => setWorkFilter(t.is_milestone ? { ...workFilter, milestones: 'all' }
+        : pl.group === 'tasks' ? { ...workFilter, tasks: Math.max(workFilter.tasks, st) as 0 | 1 | 2 }
+        : pl.group === 'sheets' ? { ...workFilter, sheets: true, sheetLevel: Math.max(workFilter.sheetLevel, st) as 0 | 1 | 2 }
+        : { ...workFilter, specs: true, specLevel: Math.max(workFilter.specLevel, st) as 0 | 1 | 2 })
+    }
     else if (view !== 'timeline') { why = 'this view shows the lowest level of each branch'; fix = null }
     else if (Object.keys(foldOpen).length) { why = 'it’s inside something closed with the arrows on the timeline'; fix = () => setFolds({ pid: project.id, open: {} }); fixLabel = 'Open everything' }
     else return null
@@ -433,6 +396,13 @@ export default function Schedule() {
       ...(task ? [
         'sep' as const,
         { label: `Open “${plainText(task.title).slice(0, 30)}”`, run: () => openTask(task) },
+        // A sheet's own checklist line can be filed under one of that sheet's views.
+        ...((() => {
+          const sheet = task.kind === 'item' && task.parent_id ? tree.byId.get(task.parent_id) : undefined
+          if (!sheet || sheet.kind !== 'sheet') return []
+          const views = tree.children.get(sheet.id)?.filter((v) => v.kind !== 'item') ?? []
+          return views.map((v) => ({ label: `Move to view “${plainText(v.title).slice(0, 28)}”`, run: () => plan.patchTask(task, { parent_id: v.id }) }))
+        })()),
         { label: presented(task) ? 'Hide from presentation' : 'Show in presentation', run: () => togglePres(task) },
         { label: task.is_milestone ? 'Add meeting notes' : 'Add notes', run: () => void nh.add(task) },
         ...(nh.forTask(task).length ? [{ label: `Open notes (${nh.forTask(task).length})`, run: () => { const n = nh.latestFor(task); if (n) nh.open(n.id) } }] : []),
@@ -579,7 +549,7 @@ export default function Schedule() {
 
       {view === 'timeline' && phone && (
         <>
-          <div className="subbar no-print"><span className="grow" />{levelControl}</div>
+          <div className="subbar no-print"><span className="grow" />{filterBar}</div>
           <PhoneTimeline phases={shownPhases} rows={treeRows} people={people.rows} colorOf={colorOf} onOpen={(t) => openTask(real(t))} />
         </>
       )}
@@ -602,12 +572,7 @@ export default function Schedule() {
               <span className="muted small grow">
                 {setup === 'on' ? null : `Hover between rows to add; right-click for more. Drag bars and milestones to move them.${months ? ' Drag empty space to move through time.' : ''}`}
               </span>
-            ) : (
-              <PresentationFilter rules={rules} onChange={setRules}
-                picked={tasks.rows.filter((t) => t.client_visible && !ruleMatch(rules, t)).length}
-                hiddenPhases={phases.rows.filter((p) => !p.client_visible).length} />
-            )}
-            {levelControl}
+            ) : <span className="grow" />}
             {mode === 'presentation' && (
               <select className="field boxed small-select" value={xBg} title="Colours for the presentation view, PDF and PNG" aria-label="Presentation colours"
                 onChange={(e) => setXBg(e.target.value as ExportBg)}>
@@ -618,6 +583,7 @@ export default function Schedule() {
             <button className="btn primary" onClick={() => setPreviewing(true)}
               title="PDF or PNG: the whole schedule, what’s on screen, or pages at this zoom; paper, background, preview">Export…</button>
           </div>
+          <div className="vf-row no-print">{filterBar}</div>
           <div className="zoombar no-print">
             <span className="muted small">Zoom</span>
             <div className="segmented small-seg" aria-label="Zoom">
@@ -662,7 +628,7 @@ export default function Schedule() {
               onOpenTask={openTask}
               setup={mode === 'working' && setup === 'on'}
               stickyTop={phone ? undefined : `${stickyH}px`}
-              zones={level > 0 && (!workApplies || work === 'all')}
+              zones={mixed}
               onTogglePresented={(t) => togglePres(t as ShownTask)}
               onTogglePhase={(p) => void phases.patch(p.id, { client_visible: !p.client_visible })}
               onReorder={(t, target, at) => { const c = moveTo(tree, real(t), real(target), at, target.phase_id); if (c.length) plan.patchMany(c) }}
@@ -678,13 +644,13 @@ export default function Schedule() {
       {view !== 'timeline' && hiddenNote}
       {view === 'list' && (
         <>
-          <div className="subbar no-print"><span className="grow" />{levelControl}</div>
+          <div className="subbar no-print"><span className="grow" />{filterBar}</div>
           <AgendaList tasks={rollUp(phases.rows, frontierRows.map(real))} tree={tree} phases={shownPhases} people={people.rows} palette={palette}
             onToggle={(t) => plan.patchTask(t, { status: t.status === 'done' ? 'todo' : 'done' })} onOpen={openTask} />
         </>
       )}
       {view === 'calendar' && (
-        <div className="subbar no-print"><span className="grow" />{levelControl}</div>
+        <div className="subbar no-print"><span className="grow" />{filterBar}</div>
       )}
       {view === 'calendar' && (
         <div className="card pad no-print">
@@ -711,12 +677,12 @@ export default function Schedule() {
                 ? 'Pull-plan board: drag a note to another week to move its dates.'
                 : `Drag a card to another column to change its ${group}. Click a card to edit it.`}
             </span>
-            {levelControl}
+            {filterBar}
           </div>
           <BoardView group={group} phases={shownPhases} tasks={frontierRows} people={people.rows} palette={palette}
             team={project.team ?? []}
             onTeam={(team) => void patchProject(project.id, { team })}
-            groupOf={level === 0 || (workApplies && work !== 'all') ? undefined : (t) => workGroupOf(tree, real(t))}
+            groupOf={mixed ? (t) => workGroupOf(tree, real(t)) : undefined}
             teamBar={<><span className="team-label">Project team</span><ProjectTeam project={project} people={people.rows} compact onChange={(team) => void patchProject(project.id, { team })} /></>}
             onPatch={(t, c) => patchShown(t as ShownTask, c)} onOpenTask={openTask} onAdd={addTask} />
         </>
