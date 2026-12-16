@@ -3,7 +3,7 @@ import { notify } from '../lib/live.ts'
 import { useTableText } from '../lib/prefs.ts'
 import { useNavigate } from 'react-router-dom'
 import { useRows } from '../lib/data.ts'
-import { hiddenChange, isHidden, useProject } from '../lib/projectContext.ts'
+import { isHidden, useProject } from '../lib/projectContext.ts'
 import { projectDot } from '../lib/colors.ts'
 import { buildTree, isWorkLeaf } from '../lib/tree.ts'
 import NewProjectFlow from '../components/NewProjectFlow.tsx'
@@ -262,8 +262,8 @@ export default function Projects() {
     { label: 'Edit details…', run: () => setEditingId(p.id) },
     'sep',
     isHidden(p)
-      ? { label: 'Show in the list again', run: () => void projects.patch(p.id, hiddenChange(p, false)) }
-      : { label: 'Hide until needed', run: () => void projects.patch(p.id, hiddenChange(p, true)) },
+      ? { label: 'Show in the list again', run: () => void projects.setHidden(p.id, false).catch((e) => notify(e instanceof Error ? e.message : String(e), 'warn')) }
+      : { label: 'Hide until needed', run: () => void projects.setHidden(p.id, true).catch((e) => notify(e instanceof Error ? e.message : String(e), 'warn')) },
     p.archived_at
       ? { label: 'Restore from archive', run: () => setArchived(p, false) }
       : { label: 'Archive', run: () => setArchived(p, true) },
@@ -404,7 +404,7 @@ export default function Projects() {
           <button className="btn ghost" onClick={() => setShowHidden(!showHidden)}>
             {showHidden ? 'Put hidden projects away' : `Show ${hiddenCount} hidden project${hiddenCount === 1 ? '' : 's'}`}
           </button>
-          <span className="muted small">Hidden projects are left out of this list, the project switcher, My To Do and workload. Nothing is removed.</span>
+          <span className="muted small">Projects you hide are left out of your list, project switcher, My To Do and workload. No one else's lists change, and nothing is removed.</span>
         </p>
       )}
       {creating && <NewProjectFlow onClose={() => setCreating(false)} />}

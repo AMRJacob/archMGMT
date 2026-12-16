@@ -10,6 +10,8 @@ export interface ProjectState {
   add: (row: Partial<Project>) => Promise<Project>
   drop: (id: string) => Promise<void>
   reload: () => Promise<void>
+  /** Hide a project from this person's archMGMT lists, or bring it back. No one else's lists change. */
+  setHidden: (id: string, on: boolean) => Promise<void>
   loading: boolean
   error: string | null
 }
@@ -22,13 +24,15 @@ export function useProject(): ProjectState {
   return ctx
 }
 
-/** Hidden in archMGMT until it is needed: out of the lists and workload, not out of reach. */
-export const isHidden = (p: Project) => (p.hidden_in ?? []).includes('archmgmt')
-/** The change that hides a project here or brings it back; CAzen's own mark is left as it is. */
-export const hiddenChange = (p: Project, on: boolean): Partial<Project> => {
-  const was = p.hidden_in ?? []
-  return { hidden_in: on ? [...new Set([...was, 'archmgmt'])] : was.filter((a) => a !== 'archmgmt') }
-}
+/*
+ * Hidden in archMGMT until it is needed: out of the lists and workload, not out of reach.
+ * Each person's own (Jacob, 12/16): rows in the shared `hidden_projects` table for this person and
+ * app 'archmgmt' (migration 0034). projects.hidden_in is no longer read. ProjectProvider loads the
+ * set and keeps it here, so isHidden can be asked anywhere without the context.
+ */
+let mine = new Set<string>()
+export const isHidden = (p: Project) => mine.has(p.id)
+export function setHiddenSet(ids: Iterable<string>) { mine = new Set(ids) }
 
 /** Newest project numbers first, as in CAzen. */
 export function sortProjects(ps: Project[]): Project[] {

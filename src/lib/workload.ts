@@ -1,5 +1,6 @@
 import { addDays, parseISO } from './dates.ts'
 import type { Person, Project, Task, TimeOff } from './types.ts'
+import { isHidden } from './projectContext.ts'
 
 /**
  * Workload without hours. Each open task has a size (light 1, medium 2, heavy 3). In any week, a
@@ -63,7 +64,7 @@ export function capacityForWeek(p: Person, week: string, timeOff: TimeOff[]): nu
 export function countsTowardWorkload(t: Task, projects: Map<string, Project>): boolean {
   if (t.status === 'done') return false
   const p = projects.get(t.project_id)
-  return !!p && !p.archived_at && !(p.hidden_in ?? []).includes('archmgmt') && p.status !== 'complete' && p.status !== 'on_hold'
+  return !!p && !p.archived_at && !isHidden(p) && p.status !== 'complete' && p.status !== 'on_hold'
 }
 
 export type LoadLevel = 'none' | 'light' | 'steady' | 'busy' | 'over'
