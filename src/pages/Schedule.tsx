@@ -305,6 +305,7 @@ export default function Schedule() {
 
   const fileBase = `${[project.number, project.name].filter(Boolean).join(' ')} schedule ${today()}`.replace(/[\\/:*?"<>|]/g, '')
 
+  const presentingNow = view === 'timeline' && mode === 'presentation' && !phone
   async function addTask(defaults: Partial<Task>, open = true) {
     const t = today()
     const phase = addPhases.find((p) => p.start_date <= t && t <= p.end_date) ?? addPhases[0]
@@ -313,6 +314,8 @@ export default function Schedule() {
       project_id: project!.id, phase_id: phase?.id ?? null, title: 'New task', assignee_id: null,
       start_date: start, due_date: addDays(start, 4), estimated_hours: null, effort: 2, status: 'todo',
       is_milestone: false, client_visible: false, sort_order: tasks.rows.length, ...defaults,
+      // Added while looking at the presentation view: it's meant for that view, so it's shown there.
+      ...(presentingNow ? { client_visible: true } : {}),
     })
     if (open) { setEditingId(created.id); setNewTaskId(created.id) }
     setJustAdded(created.id)
