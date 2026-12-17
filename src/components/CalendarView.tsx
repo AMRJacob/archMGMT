@@ -5,7 +5,8 @@ import { addDays, daysBetween, parseISO, toISO, today } from '../lib/dates.ts'
 import type { Person, Phase, Task } from '../lib/types.ts'
 import { whoLabel } from '../lib/assignees.ts'
 import { MilestoneMark } from './TaskChips.tsx'
-import { milestoneColor } from '../lib/milestones.ts'
+import { milestoneColor, milestoneTypesFor } from '../lib/milestones.ts'
+import { useProject } from '../lib/projectContext.ts'
 
 /**
  * Month calendar. Tasks show as bars across the days they run, milestones on their date,
@@ -48,6 +49,7 @@ function YearView({ items, today: t, onPickMonth, onPickDay }: {
   // Finished phases are half-tone, ones not started yet hatched, the current one solid.
   const phaseState = (p: Item) => (p.end < t ? 'done' : p.start > t ? 'future' : 'now')
   const dueOn = (d: string) => items.filter((it) => it.kind === 'task' && it.end === d)
+  const msTypes = milestoneTypesFor(useProject().current)
   const years = [...new Set(months.map((m) => m.slice(0, 4)))]
 
   const monthCard = (mFirst: string) => {
@@ -77,7 +79,7 @@ function YearView({ items, today: t, onPickMonth, onPickDay }: {
                     <button key={d} className={`ym-day${d === t ? ' today' : ''}${d < t ? ' past' : ''}`} title={tip || undefined} onClick={() => onPickDay(d)}>
                       {parseISO(d).getUTCDate()}
                       {ms.length > 0
-                        ? <i className="ym-ms" style={{ background: milestoneColor(ms[0].task?.milestone_type, 'var(--ink)') }} />
+                        ? <i className="ym-ms" style={{ background: milestoneColor(ms[0].task?.milestone_type, 'var(--ink)', msTypes) }} />
                         : due.length > 0 && <i className="ym-dot" />}
                     </button>
                   )

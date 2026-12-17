@@ -2,7 +2,8 @@ import { useLockedBy } from '../lib/live.ts'
 import { useEffect, useRef } from 'react'
 import { TextField } from './fields.tsx'
 import { MilestoneMark, TaskControls } from './TaskChips.tsx'
-import { milestoneType } from '../lib/milestones.ts'
+import { milestoneType, milestoneTypesFor } from '../lib/milestones.ts'
+import { useProject } from '../lib/projectContext.ts'
 import type { Person, Phase, Task } from '../lib/types.ts'
 
 /**
@@ -22,6 +23,7 @@ export default function TaskEditor({
   isNew?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
+  const { projects } = useProject()
 
   // Closing saves whatever is still being typed: blur the field first so it commits, then close.
   const finish = useRef(onClose)
@@ -51,7 +53,7 @@ export default function TaskEditor({
           onEscape={isNew ? () => { onDelete(); onClose() } : undefined} />
         <button className="icon-btn close" title="Close" onClick={() => finish.current()}>×</button>
       </div>
-      <div className="qp-sub muted small">{phase?.name ?? 'No phase'}{task.is_milestone ? ` · ${milestoneType(task.milestone_type)?.label ?? 'Untyped'} milestone` : ''}</div>
+      <div className="qp-sub muted small">{phase?.name ?? 'No phase'}{task.is_milestone ? ` · ${milestoneType(task.milestone_type, milestoneTypesFor(projects.find((p) => p.id === task.project_id)))?.label ?? 'Untyped'} milestone` : ''}</div>
       <TaskControls task={task} people={people} phases={phases} onPatch={onPatch} onDelete={() => { onDelete(); onClose() }} />
       <label className="qp-desc"><span>Description</span>
         <TextField multiline formatting value={task.notes ?? null} placeholder="Add a description or note (can show under the task on the timeline)…" onSave={(v) => onPatch({ notes: v })} />

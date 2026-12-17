@@ -20,6 +20,9 @@ export interface Person {
 
 export type ProjectStatus = 'pursuit' | 'active' | 'on_hold' | 'complete'
 
+/** A project's own name and colour for each milestone type it changes (see lib/milestones.ts). */
+export type MilestoneStyles = Partial<Record<'owner' | 'internal' | 'coordination' | 'agency' | 'contract', { label?: string; color?: string }>>
+
 export interface Project {
   id: string
   number: string | null
@@ -53,6 +56,8 @@ export interface Project {
   revit_models?: string[] | null
   /** Custom presentation colours (Schedule → Presentation view → Custom). */
   export_colors?: BrandRoles | null
+  /** This project's own names and colours for the milestone types (only what differs from the standard ones). */
+  milestone_types?: MilestoneStyles | null
   created_at?: string
 }
 

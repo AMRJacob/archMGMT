@@ -6,7 +6,7 @@ import type { ShownTask } from '../lib/tree.ts'
 import type { ShownPhase } from '../lib/subphases.ts'
 import { STUDIO_CHART, type ChartColors } from '../lib/theme.ts'
 import { whoLabel } from '../lib/assignees.ts'
-import { MILESTONE_TYPES, milestoneColor, milestoneType } from '../lib/milestones.ts'
+import { milestoneColor, milestoneType, milestoneTypesFor, type MilestoneType } from '../lib/milestones.ts'
 import { plainText, wrapRuns, type Run } from '../lib/richText.ts'
 
 /**
@@ -130,8 +130,10 @@ export default function ScheduleChart({
   project, phases, tasks, people, mode, firmName, svgRef, editable = false,
   onMovePhase, onMoveTask, onOpenTask, onPan, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
   ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false, labelW = DEFAULT_LABEL, onLabelW,
-  border = DEFAULT_BORDER, pageH, sliced = false, todayLine = true,
+  border = DEFAULT_BORDER, pageH, sliced = false, todayLine = true, onLegendMilestone,
 }: {
+  /** On screen: clicking a milestone type in the legend asks to change its colour for this project. */
+  onLegendMilestone?: (type: MilestoneType, at: { x: number; y: number }) => void
   /** The dashed Today line (and its entry in the legend). */
   todayLine?: boolean
   /** Printing with pageH: also draw one page-sized slice of the chart per page (class xp-print-page), for the print. */
@@ -568,8 +570,10 @@ export default function ScheduleChart({
 
   // Legend: one diamond per kind of milestone actually on the chart, then Today.
   const shownMilestones = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && r.task.is_milestone)
-  const usedTypes = MILESTONE_TYPES.filter((m) => shownMilestones.some((r) => r.task.milestone_type === m.value))
-  const untyped = shownMilestones.some((r) => !milestoneType(r.task.milestone_type))
+  // This project's own names and colours for the types, if it has given them any.
+  const msTypes = milestoneTypesFor(project)
+  const usedTypes = msTypes.filter((m) => shownMilestones.some((r) => r.task.milestone_type === m.value))
+  const untyped = shownMilestones.some((r) => !milestoneType(r.task.milestone_type, msTypes))
   const legendMarks: { key: string; kind: 'diamond' | 'today'; color: string; label: string; x: number }[] = []
   {
     let lx = 172
@@ -935,7 +939,7 @@ export default function ScheduleChart({
           const cx = x(te) + dayW / 2
           return (
             <g key={`b${i}`} opacity={done && !pres ? 0.55 : 1}>
-              <rect x={cx - 5.5} y={cy - 5.5} width={11} height={11} fill={active ? C.accent : milestoneColor(task.milestone_type, C.ink)} transform={`rotate(45 ${cx} ${cy})`} />
+              <rect x={cx - 5.5} y={cy - 5.5} width={11} height={11} fill={active ? C.accent : milestoneColor(task.milestone_type, C.ink, msTypes)} transform={`rotate(45 ${cx} ${cy})`} />
               {!active && <text x={cx + 12} y={cy + 4} fontSize={11} fill={C.muted} pointerEvents="none">{shortDate(te)}</text>}
               {/* Grab the diamond or its date label to move it. */}
               {handles('task', task.id, cx - 12, 12 + 12 + shortDate(te).length * 6.5, cy - 11, 22, false)}
@@ -1059,14 +1063,20 @@ export default function ScheduleChart({
         <text x={34} y={1}>Phase</text>
         <rect x={86} y={-6} width={26} height={7} rx={2} fill={palette[Math.min(2, palette.length - 1)]} opacity={0.6} />
         <text x={120} y={1}>{pres ? 'Activity' : 'Task'}</text>
-        {legendMarks.map((m) => (
-          <g key={m.key}>
+        {legendMarks.map((m) => {
+          // On screen, a milestone type's legend entry can be clicked to change its colour for this project.
+          const pick = onLegendMilestone && m.kind === 'diamond' && m.key !== 'ms' ? (e: { clientX: number; clientY: number }) => onLegendMilestone(m.key as MilestoneType, { x: e.clientX, y: e.clientY }) : undefined
+          return (
+          <g key={m.key} className={pick ? 'legend-pick' : undefined} style={pick ? { cursor: 'pointer' } : undefined} onClick={pick}>
+            {pick && <title>{`Change the colour for “${m.label}” on this project`}</title>}
+            {pick && <rect x={m.x - 6} y={-14} width={24 + m.label.length * 6.3} height={20} fill="transparent" />}
             {m.kind === 'diamond'
               ? <rect x={m.x} y={-8} width={9} height={9} fill={m.color} transform={`rotate(45 ${m.x + 4.5} -3.5)`} />
               : <line x1={m.x + 4} x2={m.x + 4} y1={-10} y2={4} stroke={C.accent} strokeWidth={1.4} strokeDasharray="4 3" />}
             <text x={m.x + 18} y={1}>{m.label}</text>
           </g>
-        ))}
+          )
+        })}
         <text x={W - 2 * M} y={1} textAnchor="end">
           {pres ? '' : 'Working schedule. Initials show who is assigned.'}
         </text>

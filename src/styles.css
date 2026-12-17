@@ -843,6 +843,13 @@ h1, h2, .brand .mgmt { font-family: var(--font-display); }
 .phase-row:hover .phase-more, .phase-more:focus { opacity: 1; }
 .phase-more:hover { background: var(--hover); color: var(--ink); }
 .ms-pop .chip-btn { padding: 2px; background: none; border: none; }
+.ms-edit { display: grid; gap: 6px; padding: 4px 2px 2px; min-width: 260px; }
+.ms-edit-row { display: flex; gap: 8px; align-items: center; }
+.ms-edit-row input[type=color] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: none; cursor: pointer; flex: none; }
+.ms-edit-row .field { flex: 1; min-width: 0; }
+.ms-edit-actions { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.ms-edit-actions .spacer { flex: 1; }
+.legend-pick:hover text { text-decoration: underline; }
 @media (max-width: 760px) { .setup-cols { grid-template-columns: 1fr; } }
 .my-name { display: flex; flex-direction: column; gap: 2px; max-width: 320px; margin: 4px 0 12px; }
 .access-table select.field { width: 100%; }

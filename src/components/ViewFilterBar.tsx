@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { MILESTONE_TYPES, type MilestoneType } from '../lib/milestones.ts'
+import { MILESTONE_TYPES, milestoneTypesFor, type MilestoneType } from '../lib/milestones.ts'
+import { useProject } from '../lib/projectContext.ts'
 import { SHEET_STOPS, SPEC_STOPS, TASK_STOPS, sameFilter, type Stop, type ViewFilter } from '../lib/viewFilter.ts'
 
 /** A three-stop slider: click a stop (or use the arrow keys). */
@@ -41,6 +42,7 @@ export default function ViewFilterBar({ filter, onChange, defaults, display, not
   note?: ReactNode
 }) {
   const set = (c: Partial<ViewFilter>) => onChange({ ...filter, ...c })
+  const msTypes = milestoneTypesFor(useProject().current)
   const ms = filter.milestones
   const msOn = ms !== 'none' && !(Array.isArray(ms) && ms.length === 0)
   const typeOn = (t: MilestoneType) => ms === 'all' || (Array.isArray(ms) && ms.includes(t))
@@ -73,7 +75,7 @@ export default function ViewFilterBar({ filter, onChange, defaults, display, not
         </label>
         {msOn && (
           <span className="vf-types">
-            {MILESTONE_TYPES.map((m) => (
+            {msTypes.map((m) => (
               <button key={m.value} type="button" className={`vf-type${typeOn(m.value) ? ' on' : ''}`} title={`${m.label}: ${m.hint}`}
                 aria-pressed={typeOn(m.value)} onClick={() => toggleType(m.value)}>
                 <span className="diamond" style={{ background: m.color }} />

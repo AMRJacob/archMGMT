@@ -4,9 +4,9 @@ import { useProject } from '../lib/projectContext.ts'
 import { createPortal } from 'react-dom'
 import { shortDate, today } from '../lib/dates.ts'
 import { assigneesOf, assignPatch, initialsOf } from '../lib/assignees.ts'
-import { MILESTONE_TYPES, milestoneType } from '../lib/milestones.ts'
+import { MILESTONE_TYPES, milestoneType, milestoneTypesFor, type MilestoneTypeInfo } from '../lib/milestones.ts'
 import { useRowLayout, widthOf, type RowColumn } from '../lib/rowColumns.ts'
-import { EFFORTS, TASK_STATUSES, type Person, type Phase, type Task, type TaskStatus } from '../lib/types.ts'
+import { EFFORTS, TASK_STATUSES, type MilestoneStyles, type Person, type Phase, type Task, type TaskStatus } from '../lib/types.ts'
 import { phaseOrder } from '../lib/subphases.ts'
 
 /**
@@ -217,49 +217,103 @@ export function MoreMenu({ task, phases, onPatch, onDelete }: {
   )
 }
 
+/** The milestone types for a task's project (its own names and colours, if it has any). */
+function useTypesFor(task: Task) {
+  const { projects, patch } = useProject()
+  const project = projects.find((p) => p.id === task.project_id) ?? null
+  return { project, types: milestoneTypesFor(project), patch }
+}
+
+/**
+ * The milestone type menu: pick a type, or switch to editing this project's names and colours for the types.
+ * Edits are kept for the project (everyone sees them, and exports use them).
+ */
+function MilestoneTypeMenu({ task, onPatch, close }: { task: Task; onPatch: (c: Partial<Task>) => void; close: () => void }) {
+  const { project, types, patch } = useTypesFor(task)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<MilestoneStyles>({})
+  const mt = milestoneType(task.milestone_type, types)
+  if (editing && project) {
+    const valueOf = (m: MilestoneTypeInfo) => ({ label: draft[m.value]?.label ?? m.label, color: draft[m.value]?.color ?? m.color })
+    const save = () => {
+      // Keep only what differs from the standard name and colour.
+      const next: MilestoneStyles = {}
+      for (const m of types) {
+        const std = MILESTONE_TYPES.find((x) => x.value === m.value)!
+        const v = valueOf(m)
+        const label = v.label.trim()
+        const o: { label?: string; color?: string } = {}
+        if (label && label !== std.label) o.label = label
+        if (v.color.toLowerCase() !== std.color.toLowerCase()) o.color = v.color
+        if (o.label || o.color) next[m.value] = o
+      }
+      void patch(project.id, { milestone_types: next })
+      setEditing(false)
+    }
+    return (
+      <div className="ms-edit">
+        <div className="pm-label">Milestone types for {project.name}</div>
+        {types.map((m) => {
+          const v = valueOf(m)
+          return (
+            <div key={m.value} className="ms-edit-row">
+              <input type="color" value={v.color} aria-label={`${v.label} colour`}
+                onChange={(e) => setDraft({ ...draft, [m.value]: { ...draft[m.value], color: e.target.value } })} />
+              <input className="field boxed" value={v.label} aria-label={`Name for ${MILESTONE_TYPES.find((x) => x.value === m.value)!.label}`}
+                onChange={(e) => setDraft({ ...draft, [m.value]: { ...draft[m.value], label: e.target.value } })}
+                onKeyDown={(e) => { if (e.key === 'Enter') save() }} />
+            </div>
+          )
+        })}
+        <div className="ms-edit-actions">
+          <button className="btn small" onClick={() => { void patch(project.id, { milestone_types: {} }); setDraft({}); setEditing(false) }}
+            title="Back to the standard names and colours">Reset</button>
+          <span className="spacer" />
+          <button className="btn small" onClick={() => { setDraft({}); setEditing(false) }}>Cancel</button>
+          <button className="btn small primary" onClick={save}>Save</button>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className="pm-label">Milestone type</div>
+      {types.map((m) => (
+        <button key={m.value} className={`pm-item${task.milestone_type === m.value ? ' on' : ''}`} onClick={() => { onPatch({ milestone_type: m.value }); close() }}>
+          <span className="diamond" style={{ background: m.color }} />
+          <span>{m.label}<span className="pm-hint">{m.hint}</span></span>
+        </button>
+      ))}
+      <div className="pm-sep" />
+      {mt && <button className="pm-item muted" onClick={() => { onPatch({ milestone_type: null }); close() }}>No type</button>}
+      {project && <button className="pm-item muted" onClick={() => setEditing(true)} title="Rename the types and change their colours for this project">Edit names and colours…</button>}
+    </>
+  )
+}
+
 /** A milestone's diamond, coloured by its type. With onPatch it opens a menu to pick the type. */
 export function MilestoneMark({ task, onPatch }: { task: Task; onPatch?: (c: Partial<Task>) => void }) {
-  const mt = milestoneType(task.milestone_type)
+  const { types } = useTypesFor(task)
+  const mt = milestoneType(task.milestone_type, types)
   const mark = <span className="diamond" style={{ background: mt ? mt.color : 'var(--ink)' }} title={mt ? `${mt.label} milestone` : 'Milestone'} />
   if (!onPatch) return mark
   return (
     <Pop className="ms-pop" title={mt ? `${mt.label} milestone: change type` : 'Milestone: set a type'} label={mark}>
-      {(close) => (
-        <>
-          <div className="pm-label">Milestone type</div>
-          {MILESTONE_TYPES.map((m) => (
-            <button key={m.value} className={`pm-item${task.milestone_type === m.value ? ' on' : ''}`} onClick={() => { onPatch({ milestone_type: m.value }); close() }}>
-              <span className="diamond" style={{ background: m.color }} />
-              <span>{m.label}<span className="pm-hint">{m.hint}</span></span>
-            </button>
-          ))}
-          {mt && <><div className="pm-sep" /><button className="pm-item muted" onClick={() => { onPatch({ milestone_type: null }); close() }}>No type</button></>}
-        </>
-      )}
+      {(close) => <MilestoneTypeMenu task={task} onPatch={onPatch} close={close} />}
     </Pop>
   )
 }
 
 /** A milestone's type as a chip (diamond in the type's colour + its name); click to pick or change it. */
 export function MilestoneTypeChip({ task, onPatch, compact = false }: { task: Task; onPatch: (c: Partial<Task>) => void; compact?: boolean }) {
-  const mt = milestoneType(task.milestone_type)
+  const { types } = useTypesFor(task)
+  const mt = milestoneType(task.milestone_type, types)
   return (
     <Pop className="ms-pop" title={mt ? `${mt.label} milestone: change type` : 'Pick the milestone type'}
       label={<span className={`chip ms-chip${mt ? '' : ' unset'}${compact ? ' compact' : ''}`} style={mt ? { '--mc': mt.color } as CSSProperties : undefined}>
         <span className="diamond" style={{ background: mt ? mt.color : 'var(--faint)' }} />{compact ? (mt ? '' : '?') : mt ? mt.label : 'Type…'}
       </span>}>
-      {(close) => (
-        <>
-          <div className="pm-label">Milestone type</div>
-          {MILESTONE_TYPES.map((m) => (
-            <button key={m.value} className={`pm-item${task.milestone_type === m.value ? ' on' : ''}`} onClick={() => { onPatch({ milestone_type: m.value }); close() }}>
-              <span className="diamond" style={{ background: m.color }} />
-              <span>{m.label}<span className="pm-hint">{m.hint}</span></span>
-            </button>
-          ))}
-          {mt && <><div className="pm-sep" /><button className="pm-item muted" onClick={() => { onPatch({ milestone_type: null }); close() }}>No type</button></>}
-        </>
-      )}
+      {(close) => <MilestoneTypeMenu task={task} onPatch={onPatch} close={close} />}
     </Pop>
   )
 }

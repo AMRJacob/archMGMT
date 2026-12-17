@@ -1,5 +1,5 @@
 import { plainText } from '../lib/richText.ts'
-import { Fragment, useCallback, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import BoardView, { type BoardGroup } from '../components/BoardView.tsx'
 import CalendarView from '../components/CalendarView.tsx'
@@ -20,6 +20,7 @@ import { brandOnlyProject, clampMargins, EXPORT_BGS, exportColors, paletteOf, pa
 import { phaseColors } from '../lib/colors.ts'
 import { addDays, daysBetween, maxDate, minDate, parseISO, shortDate, toISO, today } from '../lib/dates.ts'
 import { useProject } from '../lib/projectContext.ts'
+import { MILESTONE_TYPES, milestoneTypesFor, type MilestoneType } from '../lib/milestones.ts'
 import { BRAND_ROLES, KIND_RANK, type BrandPalette, type BrandRoles, type Phase, type Task } from '../lib/types.ts'
 import { removeMany, useRows } from '../lib/data.ts'
 import { usePhone } from '../lib/phone.ts'
@@ -54,6 +55,34 @@ export default function Schedule() {
   const onBoardPage = useLocation().pathname === '/board'
   const navigate = useNavigate()
   const { current: project, patch: patchProject } = useProject()
+  // Clicking a milestone type in the timeline legend opens the colour picker for it; the colour is kept for this project.
+  const msColorInput = useRef<HTMLInputElement | null>(null)
+  const msColorType = useRef<MilestoneType | null>(null)
+  const pickMilestoneColor = (type: MilestoneType, at: { x: number; y: number }) => {
+    const el = msColorInput.current
+    if (!el || !project) return
+    // The browser opens its picker at the input, so put the input where the legend was clicked.
+    el.style.left = `${at.x}px`
+    el.style.top = `${at.y}px`
+    msColorType.current = type
+    el.value = milestoneTypesFor(project).find((m) => m.value === type)?.color ?? '#000000'
+    if (typeof el.showPicker === 'function') { try { el.showPicker(); return } catch { /* falls back to click */ } }
+    el.click()
+  }
+  const saveMilestoneColor = (color: string) => {
+    const type = msColorType.current
+    if (!type || !project) return
+    const std = MILESTONE_TYPES.find((m) => m.value === type)!
+    const own = { ...(project.milestone_types ?? {}) }
+    const o = { ...own[type] }
+    if (color.toLowerCase() === std.color.toLowerCase()) delete o.color
+    else o.color = color
+    if (o.label || o.color) own[type] = o
+    else delete own[type]
+    void patchProject(project.id, { milestone_types: own })
+  }
+  const saveColorRef = useRef(saveMilestoneColor)
+  useEffect(() => { saveColorRef.current = saveMilestoneColor })
   const theme = useTheme()
   const plan = useProjectPlan(project?.id ?? '')
   const { phases, tasks, people } = plan
@@ -616,11 +645,18 @@ export default function Schedule() {
           </div>
           {hiddenNote}
           </div>
+          <input type="color" tabIndex={-1} aria-hidden="true" style={{ position: 'fixed', opacity: 0, width: 1, height: 1, pointerEvents: 'none', border: 0, padding: 0 }}
+            ref={(el) => {
+              // The native 'change' event fires once, when a colour is chosen (React's onChange fires on every drag step).
+              if (el && el !== msColorInput.current) el.addEventListener('change', () => saveColorRef.current(el.value))
+              msColorInput.current = el
+            }} />
           <div className={`card chart-card no-print${phone ? ' phone-scroll' : ''}`} ref={phone ? undefined : chartBox}>
             <div ref={phone ? chartBox : undefined} style={phone ? { width: 980 } : undefined}>
             <ScheduleChart project={pres ? xProject : project} phases={shownPhases} phaseColorOf={phaseColors(pres ? xProject : project, phases.rows)}
               wrap={pres ? Boolean(rules.wrap) : wrapStr === 'on'} stripes={rules.stripes} fold={pres ? undefined : fold}
               notes={pres ? Boolean(rules.notes) : notesStr === 'on'} tasks={chartRows} people={people.rows} mode={mode} presented={presented}
+              onLegendMilestone={pres ? undefined : pickMilestoneColor}
               firmName={FIRM_NAME} editable window={chartWindow} dayMarks={dayMarks === 'on'} todayLine={todayStr === 'on'} width={chartW} colors={pres ? xColors : chartColors(theme)} showHeader={false} keepOrder
               onPan={months ? (d) => setWinStart((w) => addDays(w, d)) : undefined}
               onMovePhase={plan.movePhase}
