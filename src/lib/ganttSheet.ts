@@ -272,7 +272,6 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
 
   // ---- body rows ----
   const BODY = 8
-  const nameCols = WHO ? 4 : 3 // name … end
   const stripe = mix(white, ink, 0.03)
   const band = hexOk(C.band, '#f8f7f3')
   let r = BODY
@@ -280,7 +279,8 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
   let n = 0 // for stripes: counted afresh under each heading
   /** Row number → its background, its zone (for the outline), and whether a light line goes under it. */
   const bodyRows: { row: number; bg: string; zone?: keyof typeof ZONE; under: boolean; phase: boolean }[] = []
-  const notesPx = (depth: number) => namePx + whoPx * WHO + 2 * datePx - (30 + depth * 14) - 8
+  /** Room for a description: the names column, less its indent (it stops short of the initials and dates, so its right edge lines up). */
+  const notesPx = (indent: number) => namePx - indent * 9 - 14
 
   rows.forEach((row, i) => {
     const next = rows[i + 1]
@@ -393,15 +393,19 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
     if (hasNotes) {
       const text = plainText(task.notes!.trim())
       const nr = ws.getRow(r)
-      ws.mergeCells(r, 1, r, nameCols)
       const c = nr.getCell(1)
       const noteRuns = parseRuns(task.notes!.trim())
       c.value = noteRuns.some((q) => q.b || q.u)
-        ? { richText: noteRuns.map((q) => ({ text: q.t, font: font({ size: 8, italic: true, color: muted, bold: q.b, underline: q.u }) })) }
+        ? { richText: noteRuns.map((q) => ({ text: q.t, font: font({ size: 8.5, italic: true, color: muted, bold: q.b, underline: q.u }) })) }
         : text
-      c.font = font({ size: 8, italic: true, color: muted })
+      c.font = font({ size: 8.5, italic: true, color: muted })
       c.alignment = { horizontal: 'left', wrapText: true, vertical: 'top', indent }
-      nr.height = pt(linesFor(text, notesPx(depth), 8, true) * 13 + 6)
+      // The description hangs just under its name (the task's text sits low in its row), with room below it.
+      for (let k = 1; k <= cEnd; k++) {
+        const above = ws.getCell(r - 1, k)
+        above.alignment = { ...(above.alignment ?? {}), vertical: 'bottom' }
+      }
+      nr.height = pt(linesFor(text, notesPx(indent), 8.5, true) * 15 + 10)
       if (bg !== white) paint(r, 1, lastCol, bg)
       bodyRows.push({ row: r, bg, zone: row.zone, under: !pres && !lastOfGroup, phase: false })
       r++
