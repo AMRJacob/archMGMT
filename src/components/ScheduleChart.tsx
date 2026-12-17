@@ -602,7 +602,8 @@ export default function ScheduleChart({
   const t = today()
   const showToday = todayLine && has && t >= start && t <= end
 
-  // Legend: one diamond per kind of milestone actually on the chart, then Today.
+  // Legend: one diamond per kind of milestone actually on the chart, then Today. (Phase and task bars explain
+  // themselves, so they aren't listed.)
   const shownMilestones = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && r.task.is_milestone)
   // This project's own names and colours for the types, if it has given them any.
   const msTypes = milestoneTypesFor(project)
@@ -610,7 +611,7 @@ export default function ScheduleChart({
   const untyped = shownMilestones.some((r) => !milestoneType(r.task.milestone_type, msTypes))
   const legendMarks: { key: string; kind: 'diamond' | 'today'; color: string; label: string; x: number }[] = []
   {
-    let lx = 172
+    let lx = 0
     const push = (key: string, kind: 'diamond' | 'today', color: string, label: string) => {
       legendMarks.push({ key, kind, color, label, x: lx })
       lx += 18 + label.length * 6.3 + 20
@@ -1115,10 +1116,6 @@ export default function ScheduleChart({
 
       {/* Legend and footer */}
       <g transform={`translate(${M}, ${footY + 34})`} fontSize={11} fill={C.muted}>
-        <rect x={0} y={-9} width={26} height={12} rx={3} fill={palette[Math.min(2, palette.length - 1)]} />
-        <text x={34} y={1}>Phase</text>
-        <rect x={86} y={-6} width={26} height={7} rx={2} fill={palette[Math.min(2, palette.length - 1)]} opacity={0.6} />
-        <text x={120} y={1}>{pres ? 'Activity' : 'Task'}</text>
         {legendMarks.map((m) => {
           // On screen, a milestone type's legend entry can be clicked to change its colour for this project.
           const pick = onLegendMilestone && m.kind === 'diamond' && m.key !== 'ms' ? (e: { clientX: number; clientY: number }) => onLegendMilestone(m.key as MilestoneType, { x: e.clientX, y: e.clientY }) : undefined
