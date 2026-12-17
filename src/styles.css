@@ -850,6 +850,9 @@ h1, h2, .brand .mgmt { font-family: var(--font-display); }
 .ms-edit-actions { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
 .ms-edit-actions .spacer { flex: 1; }
 .legend-pick:hover text { text-decoration: underline; }
+.legend-edit-scrim { position: fixed; inset: 0; z-index: 60; }
+.legend-edit { position: fixed; z-index: 61; width: 280px; display: grid; gap: 8px; padding: 10px 12px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.16); }
 @media (max-width: 760px) { .setup-cols { grid-template-columns: 1fr; } }
 .my-name { display: flex; flex-direction: column; gap: 2px; max-width: 320px; margin: 4px 0 12px; }
 .access-table select.field { width: 100%; }

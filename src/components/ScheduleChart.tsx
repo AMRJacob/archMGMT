@@ -132,7 +132,7 @@ export default function ScheduleChart({
   ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false, labelW = DEFAULT_LABEL, onLabelW,
   border = DEFAULT_BORDER, pageH, sliced = false, todayLine = true, onLegendMilestone,
 }: {
-  /** On screen: clicking a milestone type in the legend asks to change its colour for this project. */
+  /** On screen: clicking a milestone type in the legend asks to rename it or change its colour for this project. */
   onLegendMilestone?: (type: MilestoneType, at: { x: number; y: number }) => void
   /** The dashed Today line (and its entry in the legend). */
   todayLine?: boolean
@@ -1068,7 +1068,7 @@ export default function ScheduleChart({
           const pick = onLegendMilestone && m.kind === 'diamond' && m.key !== 'ms' ? (e: { clientX: number; clientY: number }) => onLegendMilestone(m.key as MilestoneType, { x: e.clientX, y: e.clientY }) : undefined
           return (
           <g key={m.key} className={pick ? 'legend-pick' : undefined} style={pick ? { cursor: 'pointer' } : undefined} onClick={pick}>
-            {pick && <title>{`Change the colour for “${m.label}” on this project`}</title>}
+            {pick && <title>{`Rename “${m.label}” or change its colour for this project`}</title>}
             {pick && <rect x={m.x - 6} y={-14} width={24 + m.label.length * 6.3} height={20} fill="transparent" />}
             {m.kind === 'diamond'
               ? <rect x={m.x} y={-8} width={9} height={9} fill={m.color} transform={`rotate(45 ${m.x + 4.5} -3.5)`} />
