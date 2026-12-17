@@ -1,6 +1,6 @@
 // site-colors: read a website's colours for a brand palette (Settings → Brand palettes → From a website).
 //   POST { url } → { colors: ['#4b2e83', …], neutrals: ['#222222', …], title }
-// Reads the page, its <meta name="theme-color">, <style> blocks, style="" attributes and up to six linked
+// Reads hex, rgb() and hsl() colours (and Squarespace's --*-hsl theme variables) from the page, its <meta name="theme-color">, <style> blocks, style="" attributes and up to six linked
 // stylesheets; counts every colour; merges near-duplicates; returns the most-used ones (brand colours first,
 // greys/near-black/near-white apart as "neutrals"). Signed-in firm members only.
 import { createClient } from 'npm:@supabase/supabase-js@2'
@@ -37,6 +37,13 @@ async function getText(u: URL): Promise<string> {
 type RGB = [number, number, number]
 const hex = ([r, g, b]: RGB) => '#' + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
 
+function hslToRgb(h: number, s: number, l: number): RGB {
+  h = ((h % 360) + 360) % 360; s = Math.min(100, s) / 100; l = Math.min(100, l) / 100
+  const k = (n: number) => (n + h / 30) % 12
+  const f = (n: number) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
+  return [f(0) * 255, f(8) * 255, f(4) * 255]
+}
+
 /** Every colour written in a piece of CSS/HTML, with weights. */
 function collect(text: string, weight: number, into: Map<string, number>) {
   const add = (c: RGB, w = weight) => { const k = hex(c); into.set(k, (into.get(k) ?? 0) + w) }
@@ -47,6 +54,16 @@ function collect(text: string, weight: number, into: Map<string, number>) {
     // Brand colours are often defined once as a variable and used everywhere: count those more.
     const before = text.slice(Math.max(0, m.index! - 60), m.index!)
     add([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)], /--[\w-]+\s*:\s*$/.test(before) ? weight * 3 : weight)
+  }
+  // hsl()/hsla(), and theme variables written as bare HSL triples (Squarespace: --accent-hsl: 157.5,48.98%,19.22%).
+  // Squarespace sites keep their whole palette this way, so without it they show no colours at all.
+  for (const m of text.matchAll(/hsla?\(\s*(-?[\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)/gi)) {
+    const a = m[4] ? (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1
+    if (a < 0.5) continue
+    add(hslToRgb(+m[1], +m[2], +m[3]))
+  }
+  for (const m of text.matchAll(/--[\w-]*hsl[\w-]*\s*:\s*(-?[\d.]+)(?:deg)?\s*,?\s*([\d.]+)%\s*,?\s*([\d.]+)%/gi)) {
+    add(hslToRgb(+m[1], +m[2], +m[3]), weight * 3)
   }
   for (const m of text.matchAll(/rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})(?:\s*[,/]\s*([\d.]+%?))?\s*\)/gi)) {
     const a = m[4] ? (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1
