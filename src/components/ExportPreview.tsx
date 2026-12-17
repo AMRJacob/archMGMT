@@ -130,7 +130,7 @@ function MarginGuides({ margins, page, onChange }: { margins: Margins; page: { w
  * Export: choose what to export (whole schedule, what's on screen, or the whole schedule over several pages at the
  * screen's zoom), paper, how tall schedules fit, and background; see the pages; then save a PDF or PNG.
  */
-export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, saving, customControls, namesW, onNamesW, wrapped, border, onBorder, todayLine, onTodayLine }: {
+export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, onSheet, saving, customControls, namesW, onNamesW, wrapped, border, onBorder, todayLine, onTodayLine }: {
   /** Whether the Today line is drawn (the same setting as the View menu's). */
   todayLine: boolean
   onTodayLine: (v: boolean) => void
@@ -155,6 +155,8 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
   onClose: () => void
   onPdf: () => void
   onPng: () => void
+  /** The schedule as a Gantt spreadsheet (.xlsx) for Google Sheets or Excel. */
+  onSheet?: () => void
   saving: boolean
 }) {
   const range: ExportRange = zoom ? settings.range : 'all'
@@ -198,6 +200,8 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
           “Save as PDF” opens the print dialog: choose <strong>Save as PDF</strong> as the printer. Paper size and margins are already set.
           {range === 'pages' ? ' The PNG is one long image.' : ''}
         </span>
+        {onSheet && <button className="btn" onClick={onSheet} disabled={saving}
+          title="A Gantt chart in a spreadsheet: one row per item, one column per week, with each description. Open it in Google Drive to make it a Google Sheet.">Gantt spreadsheet (.xlsx)</button>}
         <button className="btn" onClick={onPng} disabled={saving}>Download PNG</button>
         <button className="btn primary" onClick={onPdf}>Save as PDF</button>
       </>}>

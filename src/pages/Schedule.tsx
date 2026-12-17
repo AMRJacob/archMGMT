@@ -466,6 +466,30 @@ export default function Schedule() {
     return menu
   }
 
+  /** The schedule as a Gantt spreadsheet (Google Sheets / Excel): the rows the timeline shows, one column per week. */
+  async function downloadSheet() {
+    if (!project) return
+    setSaving(true)
+    try {
+      const { ganttSheet } = await import('../lib/ganttSheet.ts')
+      const blob = await ganttSheet({
+        title: `${project.number ? `${project.number} ` : ''}${project.name}: Schedule`,
+        phases: shownPhases.filter((p) => mode !== 'presentation' || p.client_visible),
+        tasks: chartRows,
+        phaseColor: phaseColors(xProject, phases.rows),
+        milestoneTypes: milestoneTypesFor(project),
+        noNotes: mode === 'presentation' && !rules.notes,
+      })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `${fileBase}.xlsx`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function downloadPng() {
     const el = xRangeOn === 'pages' ? stripSvg.current : exportSvgs.current[0]
     if (!el) return
@@ -799,7 +823,7 @@ export default function Schedule() {
           customControls={xBg === 'custom' ? customControls : undefined} onSettings={setXSettings}
           todayLine={todayStr === 'on'} onTodayLine={(v) => setTodayStr(v ? 'on' : 'off')}
           namesW={xNamesW} onNamesW={setNamesW} border={xBorder} onBorder={(b) => setXBorderStr(String(b))} wrapped={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} bgColor={xColors.bg} saving={saving}
-          onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onPdf={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
+          onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onSheet={() => void downloadSheet()} onPdf={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
       )}
 
       {phaseEdit && (() => {
