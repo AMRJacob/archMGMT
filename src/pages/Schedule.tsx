@@ -502,6 +502,24 @@ export default function Schedule() {
     }
   }
 
+  /** The PDF, built here and saved straight to Downloads (no print dialog): the pages the preview shows. */
+  async function downloadPdf() {
+    const els = exportSvgs.current.slice(0, printWins.length).filter((e): e is SVGSVGElement => Boolean(e))
+    if (!els.length) return
+    setSaving(true)
+    try {
+      const { renderPdf } = await import('../lib/exportPdf.ts')
+      const blob = await renderPdf(els, xSettings, xColors.bg, xPageH)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `${fileBase}.pdf`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function downloadPng() {
     const el = xRangeOn === 'pages' ? stripSvg.current : exportSvgs.current[0]
     if (!el) return
@@ -835,7 +853,7 @@ export default function Schedule() {
           customControls={xBg === 'custom' ? customControls : undefined} onSettings={setXSettings}
           todayLine={todayStr === 'on'} onTodayLine={(v) => setTodayStr(v ? 'on' : 'off')}
           namesW={xNamesW} onNamesW={setNamesW} border={xBorder} onBorder={(b) => setXBorderStr(String(b))} wrapped={mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on'} bgColor={xColors.bg} saving={saving}
-          onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onSheet={() => void downloadSheet()} onPdf={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
+          onClose={() => setPreviewing(false)} onPng={() => void downloadPng()} onSheet={() => void downloadSheet()} onPdf={() => void downloadPdf()} onPrint={() => { setPreviewing(false); setTimeout(printPdf, 50) }} />
       )}
 
       {phaseEdit && (() => {

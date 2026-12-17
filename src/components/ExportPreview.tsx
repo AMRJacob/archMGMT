@@ -130,7 +130,7 @@ function MarginGuides({ margins, page, onChange }: { margins: Margins; page: { w
  * Export: choose what to export (whole schedule, what's on screen, or the whole schedule over several pages at the
  * screen's zoom), paper, how tall schedules fit, and background; see the pages; then save a PDF or PNG.
  */
-export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPng, onSheet, saving, customControls, namesW, onNamesW, wrapped, border, onBorder, todayLine, onTodayLine }: {
+export default function ExportPreview({ drawing, settings, onSettings, zoom, pages, bgColor, onClose, onPdf, onPrint, onPng, onSheet, saving, customControls, namesW, onNamesW, wrapped, border, onBorder, todayLine, onTodayLine }: {
   /** Whether the Today line is drawn (the same setting as the View menu's). */
   todayLine: boolean
   onTodayLine: (v: boolean) => void
@@ -153,7 +153,10 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
   /** Colour pickers for the Custom background. */
   customControls?: ReactNode
   onClose: () => void
+  /** Save the PDF file (built in the app, straight to Downloads). */
   onPdf: () => void
+  /** Open the print dialog, for printing on paper. */
+  onPrint?: () => void
   onPng: () => void
   /** The schedule as a Gantt spreadsheet (.xlsx) for Google Sheets or Excel. */
   onSheet?: () => void
@@ -197,13 +200,14 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
     <Modal title="Export" size="fill" onClose={onClose}
       footer={<>
         <span className="muted small grow">
-          “Save as PDF” opens the print dialog: choose <strong>Save as PDF</strong> as the printer. Paper size and margins are already set.
+          “Save PDF” saves the file to your Downloads, with the paper size, margins and pages shown here.
           {range === 'pages' ? ' The PNG is one long image.' : ''}
         </span>
+        {onPrint && <button className="btn" onClick={onPrint} disabled={saving} title="Open the print dialog to print on paper">Print…</button>}
         {onSheet && <button className="btn" onClick={onSheet} disabled={saving}
           title="A Gantt chart in a spreadsheet: one row per item, one column per week, with each description. Open it in Google Drive to make it a Google Sheet.">Gantt spreadsheet (.xlsx)</button>}
         <button className="btn" onClick={onPng} disabled={saving}>Download PNG</button>
-        <button className="btn primary" onClick={onPdf}>Save as PDF</button>
+        <button className="btn primary" onClick={onPdf} disabled={saving}>{saving ? 'Saving…' : 'Save PDF'}</button>
       </>}>
       <div className="xp-controls">
         <div className="xp-group">
