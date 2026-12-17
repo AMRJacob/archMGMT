@@ -177,7 +177,7 @@ export default function Schedule() {
   const workFilter = parseFilter(filterStr, WORKING_DEFAULT)
   // Subphases: views get the phases as shown (a parent with "Show subphases" off holds its subphases' work), and the
   // rows they draw are copies moved to that phase. Edits go to the real rows (real()), so nothing is saved by this.
-  const shownPhases = displayPhases(phases.rows)
+  const shownPhases = displayPhases(phases.rows, tasks.rows)
   // Where adds land: phases as shown, minus parents whose subphases show (their subphases take the work).
   const addPhases = shownPhases.filter((p) => !(p._kids && showsSubphases(p)))
   const real = (t: Task) => tree.byId.get(t.id) ?? t

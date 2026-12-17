@@ -142,7 +142,7 @@ export default function Projects() {
     return projects.projects.map((p) => {
       const ph = phases.rows.filter((x) => x.project_id === p.id)
       // Overlapping phases can both be current. Phases as shown: a parent whose subphases show gives way to them.
-      const current = displayPhases(ph).filter((x) => x.start_date <= today && today <= x.end_date && !(x._kids && showsSubphases(x)))
+      const current = displayPhases(ph, tasks.rows).filter((x) => x.start_date <= today && today <= x.end_date && !(x._kids && showsSubphases(x)))
       const ts = tasks.rows.filter((t) => t.project_id === p.id && !t.is_milestone && isWorkLeaf(tree, t))
       return {
         project: p,

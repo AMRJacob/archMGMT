@@ -3,7 +3,7 @@ import { useRows } from './data.ts'
 import { addDays, daysBetween } from './dates.ts'
 import type { Person, Phase, Task } from './types.ts'
 import { buildTree, descendants, shiftTreeChanges } from './tree.ts'
-import { subphasesOf } from './subphases.ts'
+import { subphasesOf, workSpan } from './subphases.ts'
 
 type Change = { table: 'tasks' | 'phases'; id: string; prev: Record<string, unknown>; next: Record<string, unknown> }
 
@@ -37,8 +37,38 @@ export function useProjectPlan(projectId: string) {
     }
   }, [tasks, phases])
 
-  const apply = useCallback((changes: Change[]) => {
-    if (!changes.length) return
+  /**
+   * A phase is never shorter than its work: after any change, a phase whose work now runs past its dates grows to
+   * cover it, in the same step (so Undo puts both back).
+   */
+  const fitted = useCallback((changes: Change[]): Change[] => {
+    if (!changes.some((c) => c.table === 'tasks')) return changes
+    const nextTask = new Map(tasks.rows.map((t) => [t.id, t]))
+    const nextPhase = new Map(phases.rows.map((p) => [p.id, p]))
+    for (const c of changes) {
+      if (c.table === 'tasks') { const t = nextTask.get(c.id); if (t) nextTask.set(c.id, { ...t, ...(c.next as Partial<Task>) }) }
+      else { const p = nextPhase.get(c.id); if (p) nextPhase.set(c.id, { ...p, ...(c.next as Partial<Phase>) }) }
+    }
+    const touched = new Set<string>()
+    for (const c of changes) if (c.table === 'tasks') { const ph = nextTask.get(c.id)?.phase_id; if (ph) touched.add(ph) }
+    const rows = [...nextTask.values()]
+    const extra: Change[] = []
+    for (const id of touched) {
+      const p = nextPhase.get(id), w = workSpan(rows, id)
+      if (!p || !w) continue
+      const start = w[0] < p.start_date ? w[0] : p.start_date, end = w[1] > p.end_date ? w[1] : p.end_date
+      if (start === p.start_date && end === p.end_date) continue
+      const orig = phases.rows.find((x) => x.id === id)!
+      const at = changes.findIndex((c) => c.table === 'phases' && c.id === id)
+      if (at >= 0) changes[at] = { ...changes[at], next: { ...changes[at].next, start_date: start, end_date: end }, prev: { ...pick(orig, ['start_date', 'end_date']), ...changes[at].prev } }
+      else extra.push({ table: 'phases', id, prev: pick(orig, ['start_date', 'end_date']), next: { start_date: start, end_date: end } })
+    }
+    return [...changes, ...extra]
+  }, [tasks.rows, phases.rows])
+
+  const apply = useCallback((raw: Change[]) => {
+    if (!raw.length) return
+    const changes = fitted([...raw])
     run(changes)
     history.current = [...history.current.slice(-49), changes]
     setUndoCount(history.current.length)
@@ -119,12 +149,19 @@ export function useProjectPlan(projectId: string) {
       apply(changes)
       return
     }
-    const changes: Change[] = [phaseChange(p, { start_date: start, end_date: end })]
-    const delta = daysBetween(p.start_date, start)
-    if (withTasks && delta) {
+    // Resizing can't make a phase shorter than its work: the edges stop at its first and last dated items.
+    const w = !withTasks ? workSpan(tasks.rows, p.id) : null
+    if (w) { if (start > w[0]) start = w[0]; if (end < w[1]) end = w[1] }
+    if (withTasks) {
+      // A move: measured from the dates as shown (which cover the work), the phase and its work shift together.
+      const delta = daysBetween(shown.start_date, start)
+      if (!delta) return
+      const changes: Change[] = [phaseChange(p, { start_date: addDays(p.start_date, delta), end_date: addDays(p.end_date, delta) })]
       for (const t of tasks.rows.filter((x) => x.phase_id === p.id)) changes.push(taskChange(t, shiftDates(t, delta)))
+      apply(changes)
+      return
     }
-    apply(changes)
+    apply([phaseChange(p, { start_date: start, end_date: end })])
   }, [apply, tasks.rows, phases.rows])
 
   // Ctrl/Cmd+Z, except while typing in a field.

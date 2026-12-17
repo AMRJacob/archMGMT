@@ -71,7 +71,7 @@ export default function ProjectDetail() {
   // Every phase in order (each parent followed by its subphases), and the phases as shown: a parent with
   // "Show subphases" off stands for its subphases (their work shows inside it).
   const sortedPhases = useMemo(() => phaseOrder(phases.rows), [phases.rows])
-  const shownList = useMemo(() => displayPhases(phases.rows), [phases.rows])
+  const shownList = useMemo(() => displayPhases(phases.rows, tasks.rows), [phases.rows, tasks.rows])
   const t = today()
   // Phases can overlap (e.g. a grant process beside design): every phase running today is current. A parent whose
   // subphases show isn't counted itself (its running subphase is).
