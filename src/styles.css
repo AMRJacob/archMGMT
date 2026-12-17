@@ -2175,3 +2175,7 @@ tr.hidden-project td { opacity: 0.6; }
 .modal.fill .modal-body > .xp-pages { flex: 1; min-height: 120px; max-height: none; }
 .modal.fill .xp-controls { margin-bottom: 4px; gap: 10px 22px; }
 .modal.fill .modal-body > p.muted { margin: 2px 0; line-height: 1.35; }
+
+/* Right-click submenus: open beside their item. */
+.ctx-menu.ctx-sub { z-index: 91; min-width: 210px; }
+.ctx-menu .pm-item.has-sub.open { background: var(--hover); }

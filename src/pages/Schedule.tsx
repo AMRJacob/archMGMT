@@ -17,7 +17,7 @@ import ProjectTeam from '../components/ProjectTeam.tsx'
 import { FIRM_NAME } from '../lib/brand.ts'
 import ExportPreview, { renderPng, type ExportPages, type ExportSettings } from '../components/ExportPreview.tsx'
 import { brandOnlyProject, clampMargins, EXPORT_BGS, exportColors, paletteOf, pageOf, parseMargins, type ExportBg, type ExportFit, type ExportPage, type ExportRange } from '../lib/exportLook.ts'
-import { phaseColors } from '../lib/colors.ts'
+import { phaseColors, phaseSlots } from '../lib/colors.ts'
 import { addDays, daysBetween, maxDate, minDate, parseISO, shortDate, toISO, today } from '../lib/dates.ts'
 import { useProject } from '../lib/projectContext.ts'
 import { MILESTONE_TYPES, milestoneTypesFor, type MilestoneType } from '../lib/milestones.ts'
@@ -28,7 +28,7 @@ import AgendaList from '../components/AgendaList.tsx'
 import PhoneTimeline from '../components/PhoneTimeline.tsx'
 import { deletePhaseQuestion, phaseContents } from '../lib/phaseWork.ts'
 import { useProjectPlan } from '../lib/useProjectPlan.ts'
-import { displayPhases, rollUp, shownPhaseId, showsSubphases } from '../lib/subphases.ts'
+import { displayPhases, rollUp, shownPhaseId, showsSubphases, subphasesOf, topPhases } from '../lib/subphases.ts'
 import { mondayOf } from '../lib/workload.ts'
 import { asShown, buildTree, movedBy, workGroupOf, type ShownTask } from '../lib/tree.ts'
 
@@ -225,6 +225,29 @@ export default function Schedule() {
   /** New filters start the arrows over (hand-set folds last only until the filters change). */
   const setWorkFilter = (f: ViewFilter) => { setFilterStr(JSON.stringify(f)); setFolds({ pid: project.id, open: {} }) }
   const setPresFilter = (f: ViewFilter) => setRules({ ...rules, filter: f })
+  /**
+   * Reorder phases by dragging their names (dates don't change). A phase moves among its own level: a parent takes
+   * its subphases along, and a subphase stays inside its parent. Colours are pinned first so nothing repaints.
+   */
+  const reorderPhase = (moving0: Phase, target0: Phase, side: 'before' | 'after') => {
+    const moving = phases.rows.find((x) => x.id === moving0.id)
+    if (!moving) return
+    const par = moving.parent_id ? phases.rows.find((x) => x.id === moving.parent_id) : undefined
+    const sibs = par ? subphasesOf(phases.rows, par.id) : topPhases(phases.rows)
+    let target = sibs.find((x) => x.id === target0.id)
+    // A top-level phase dropped beside another parent's subphase: order it by that parent.
+    if (!target && !moving.parent_id && target0.parent_id) target = sibs.find((x) => x.id === target0.parent_id)
+    if (!target || target.id === moving.id) return
+    const order = sibs.filter((x) => x.id !== moving.id)
+    order.splice(order.findIndex((x) => x.id === target!.id) + (side === 'after' ? 1 : 0), 0, moving)
+    const slots = phaseSlots(phases.rows)
+    order.forEach((x, i) => {
+      const c: Partial<Phase> = {}
+      if (x.sort_order !== i) c.sort_order = i
+      if (x.color_slot == null) c.color_slot = slots.get(x.id)
+      if (Object.keys(c).length) void phases.patch(x.id, c)
+    })
+  }
   /** A drag on a shown copy: whole branches move together; plain tasks take the new dates. */
   const moveShown = (t: ShownTask, s: string | null, d: string | null) => {
     if (t._rolled) plan.shiftTask(real(t), movedBy(t, s, d))
@@ -398,41 +421,49 @@ export default function Schedule() {
     return items
   }
 
+  /**
+   * The right-click menu: a short list, with "Add" and the less common actions in submenus. What's already on screen
+   * isn't repeated here: open or edit a row by clicking its name; move it by dragging its name; dates by dragging bars.
+   */
   function spotItems(sp: NonNullable<typeof spot>): MenuItem[] {
     const day = sp.date ? parseISO(sp.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : null
-    const where = sp.phase ? ` in ${sp.phase.name}` : ''
     const task = sp.task ? real(sp.task) : null
+    const short = (t: Task, n = 28) => { const s = plainText(t.title); return s.length > n ? `${s.slice(0, n)}…` : s }
     const holds = task && !task.is_milestone && KIND_RANK[task.kind ?? 'task'] < 2
-    return [
-      { label: day ? `Add task on ${day}` : `Add task${where}`, run: () => void addHere(sp.phase, sp.date) },
-      { label: day ? `Add milestone on ${day}` : `Add milestone${where}`, run: () => void addHere(sp.phase, sp.date, { milestone: true }) },
-      ...(holds ? [{ label: `Add task under “${plainText(task.title).slice(0, 28)}”`, run: () => void addHere(sp.phase, sp.date, { parent: task }) }] : []),
-      ...(sp.phase ? [
-        { label: `Add sheet${where}`, run: () => void addHead(sp.phase!, 'sheet') },
-        { label: `Add spec section${where}`, run: () => void addHead(sp.phase!, 'section') },
-      ] : []),
-      ...(!task && sp.phase ? [
-        'sep' as const,
-        { label: sp.phase.client_visible ? 'Hide phase from presentation' : 'Show phase in presentation', run: () => void phases.patch(sp.phase!.id, { client_visible: !sp.phase!.client_visible }) },
-        { label: `Rename or change dates of ${sp.phase.name}…`, run: () => setPhaseEdit(sp.phase!.id) },
-      ] : []),
-      ...(task ? [
-        'sep' as const,
-        { label: `Open “${plainText(task.title).slice(0, 30)}”`, run: () => openTask(task) },
-        // A sheet's own checklist line can be filed under one of that sheet's views.
-        ...((() => {
-          const sheet = task.kind === 'item' && task.parent_id ? tree.byId.get(task.parent_id) : undefined
-          if (!sheet || sheet.kind !== 'sheet') return []
-          const views = tree.children.get(sheet.id)?.filter((v) => v.kind !== 'item') ?? []
-          return views.map((v) => ({ label: `Move to view “${plainText(v.title).slice(0, 28)}”`, run: () => plan.patchTask(task, { parent_id: v.id }) }))
-        })()),
-        { label: presented(task) ? 'Hide from presentation' : 'Show in presentation', run: () => togglePres(task) },
-        { label: task.is_milestone ? 'Add meeting notes' : 'Add notes', run: () => void nh.add(task) },
-        ...(nh.forTask(task).length ? [{ label: `Open notes (${nh.forTask(task).length})`, run: () => { const n = nh.latestFor(task); if (n) nh.open(n.id) } }] : []),
-        { label: task.status === 'done' ? 'Mark not done' : 'Mark done', run: () => plan.patchTask(task, { status: task.status === 'done' ? 'todo' : 'done' }) },
-        { label: 'Delete', danger: true, run: () => { if (window.confirm(`Delete "${plainText(task.title)}"?`)) void tasks.drop(task.id) } },
+    const add: MenuItem[] = [
+      { label: day ? `Task on ${day}` : 'Task', run: () => void addHere(sp.phase, sp.date) },
+      { label: day ? `Milestone on ${day}` : 'Milestone', run: () => void addHere(sp.phase, sp.date, { milestone: true }) },
+      ...(holds ? [{ label: `Task inside “${short(task)}”`, run: () => void addHere(sp.phase, sp.date, { parent: task }) }] : []),
+      ...(sp.phase ? ['sep' as const,
+        { label: 'Sheet', run: () => void addHead(sp.phase!, 'sheet') },
+        { label: 'Spec section', run: () => void addHead(sp.phase!, 'section') },
       ] : []),
     ]
+    const menu: MenuItem[] = [{ label: sp.phase ? `Add to ${sp.phase.name}` : 'Add', items: add }]
+    if (task) {
+      // A sheet's own checklist line can be filed under one of that sheet's views.
+      const sheet = task.kind === 'item' && task.parent_id ? tree.byId.get(task.parent_id) : undefined
+      const views = sheet?.kind === 'sheet' ? (tree.children.get(sheet.id)?.filter((v) => v.kind !== 'item') ?? []) : []
+      const notes = nh.forTask(task)
+      menu.push(
+        { label: task.status === 'done' ? 'Mark not done' : 'Mark done', run: () => plan.patchTask(task, { status: task.status === 'done' ? 'todo' : 'done' }) },
+        notes.length
+          ? { label: 'Notes', items: [
+            { label: `Open latest (${notes.length})`, run: () => { const n = nh.latestFor(task); if (n) nh.open(n.id) } },
+            { label: task.is_milestone ? 'New meeting notes' : 'New notes', run: () => void nh.add(task) },
+          ] }
+          : { label: task.is_milestone ? 'Add meeting notes' : 'Add notes', run: () => void nh.add(task) },
+        ...(views.length ? [{ label: 'Move to view', items: views.map((v) => ({ label: short(v, 40), run: () => plan.patchTask(task, { parent_id: v.id }) })) }] : []),
+        { label: presented(task) ? 'Hide from presentation' : 'Show in presentation', run: () => togglePres(task) },
+        'sep',
+        { label: 'Delete', danger: true, run: () => { if (window.confirm(`Delete "${plainText(task.title)}"?`)) void tasks.drop(task.id) } },
+      )
+    } else if (sp.phase) {
+      menu.push(
+        { label: sp.phase.client_visible ? 'Hide phase from presentation' : 'Show phase in presentation', run: () => void phases.patch(sp.phase!.id, { client_visible: !sp.phase!.client_visible }) },
+      )
+    }
+    return menu
   }
 
   async function downloadPng() {
@@ -593,7 +624,7 @@ export default function Schedule() {
             )}
             {mode === 'working' ? (
               <span className="muted small grow">
-                {setup === 'on' ? null : `Hover between rows to add; right-click for more. Drag bars and milestones to move them.${months ? ' Drag empty space to move through time.' : ''}`}
+                {setup === 'on' ? null : `Hover between rows to add; right-click for more. Drag bars to change dates; drag names up or down (or into a row) to rearrange.${months ? ' Drag empty space to move through time.' : ''}`}
               </span>
             ) : <span className="grow" />}
             {mode === 'presentation' && (
@@ -679,7 +710,9 @@ export default function Schedule() {
               zones={mixed}
               onTogglePresented={(t) => togglePres(t as ShownTask)}
               onTogglePhase={(p) => void phases.patch(p.id, { client_visible: !p.client_visible })}
-              onReorder={(t, target, at) => { const c = moveTo(tree, real(t), real(target), at, target.phase_id); if (c.length) plan.patchMany(c) }}
+              onReorder={(t, target, at, pid) => { const c = moveTo(tree, real(t), target ? real(target) : null, at, pid); if (c.length) plan.patchMany(c) }}
+              onReorderPhase={reorderPhase}
+              onOpenPhase={(p) => setPhaseEdit(p.id)}
               onAddAt={(ph, d) => void addHere(ph, d)}
               onSeam={(sm) => setSeam(sm)}
               onContextAt={(sp) => setSpot(sp)}

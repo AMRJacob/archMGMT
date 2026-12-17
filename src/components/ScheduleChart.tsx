@@ -128,7 +128,7 @@ function dragDates(start: string, end: string, mode: DragMode, d: number): [stri
 
 export default function ScheduleChart({
   project, phases, tasks, people, mode, firmName, svgRef, editable = false,
-  onMovePhase, onMoveTask, onOpenTask, onPan, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
+  onMovePhase, onMoveTask, onOpenTask, onPan, onReorderPhase, onOpenPhase, window: view, showHeader = true, keepOrder = false, colors: C = STUDIO_CHART, onAddAt, onQuickAdd, onSeam, onContextAt, presented = (t: Task) => t.client_visible, width, dayMarks = true, onReorder, setup = false, onTogglePresented, onTogglePhase, zones = true, stickyTop,
   ticks, pageLabel, phaseColorOf, wrap = false, stripes = false, fold, notes = false, labelW = DEFAULT_LABEL, onLabelW,
   border = DEFAULT_BORDER, pageH, sliced = false, todayLine = true, onLegendMilestone,
 }: {
@@ -171,8 +171,14 @@ export default function ScheduleChart({
   setup?: boolean
   onTogglePresented?: (t: Task) => void
   onTogglePhase?: (p: Phase) => void
-  /** Drag a task's title up or down to reorder it among the rows beside it (same phase and parent). */
-  onReorder?: (task: Task, target: Task, place: 'before' | 'after') => void
+  /**
+   * Drag a row's name up or down: before or after another row (becoming its sibling), into a row (the middle of
+   * it, becoming its last child), or onto a phase's band (into that phase, at its top level).
+   */
+  onReorder?: (task: Task, target: Task | null, place: 'before' | 'after' | 'inside', phaseId: string | null) => void
+  /** Drag a phase's name up or down among the phases; a click (no drag) opens it. */
+  onReorderPhase?: (phase: Phase, target: Phase, side: 'before' | 'after') => void
+  onOpenPhase?: (phase: Phase) => void
   /** At day scale (3-month zoom): draw a line and weekday letter for every day and shade weekends. Off: Mondays only. */
   dayMarks?: boolean
   /** Width to draw at, in screen pixels (on screen). Exports leave it out. */
@@ -215,7 +221,9 @@ export default function ScheduleChart({
   // Each chart's clip area needs its own id: several charts (screen, export pages) share one document.
   const clipId = 'chart-area-' + useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const [drag, setDrag] = useState<Drag | null>(null)
-  const [order, setOrder] = useState<{ id: string; y0: number; moved: boolean; target: string | null; place: 'before' | 'after' } | null>(null)
+  // A row being dragged up or down by its name (a task's or a phase's), and where it would land.
+  type Drop = { type: 'task' | 'phase'; id: string; place: 'before' | 'after' | 'inside' }
+  const [order, setOrder] = useState<{ what: 'task' | 'phase'; id: string; y0: number; moved: boolean; drop: Drop | null } | null>(null)
   const pan = useRef<{ x0: number; applied: number } | null>(null)
   const wheelAcc = useRef(0)
   const [typing, setTyping] = useState<string | null>(null)
@@ -336,14 +344,37 @@ export default function ScheduleChart({
     const r = inner.current?.getBoundingClientRect()
     return r ? ((clientY - r.top) / r.height) * H : 0
   }
-  /** Pressing a task title: a click opens it; dragging up or down reorders it among its neighbours. */
-  const startOrder = (e: RPointerEvent, t: Task) => {
+  /** Pressing a row's name: a click opens it; dragging up or down moves it (see onReorder / onReorderPhase). */
+  const startOrder = (e: RPointerEvent, what: 'task' | 'phase', id: string) => {
     if (!editable || e.button !== 0) return
     e.stopPropagation()
     inner.current?.setPointerCapture(e.pointerId)
-    setOrder({ id: t.id, y0: toChartY(e.clientY), moved: false, target: null, place: 'before' })
+    setOrder({ what, id, y0: toChartY(e.clientY), moved: false, drop: null })
   }
-  const sibling = (a: Task, b: Task) => a.id !== b.id && a.phase_id === b.phase_id && (a.parent_id ?? null) === (b.parent_id ?? null)
+  const taskById = new Map(tasks.map((t) => [t.id, t]))
+  /** Is `t` the row with this id, or under it? (A row can't go inside itself.) */
+  const within = (t: Task, id: string) => {
+    for (let c: Task | undefined = t, n = 0; c && n < 20; c = c.parent_id ? taskById.get(c.parent_id) : undefined, n++) if (c.id === id) return true
+    return false
+  }
+  /** Where a drag at height `cy` would land. */
+  const dropAt = (what: 'task' | 'phase', id: string, cy: number): Drop | null => {
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k], top = rowY[k], h = rowH[k]
+      if (cy < top || cy >= top + h) continue
+      const f = (cy - top) / h
+      if (what === 'phase') {
+        if (r.kind !== 'phase' || r.phase.id === id) return null
+        return { type: 'phase', id: r.phase.id, place: f < 0.5 ? 'before' : 'after' }
+      }
+      if (r.kind === 'phase') return { type: 'phase', id: r.phase.id, place: 'inside' }
+      if (r.kind !== 'task' || within(r.task, id)) return null
+      const holds = r.task.kind !== 'item' && !r.task.is_milestone
+      const place = holds ? (f < 0.3 ? 'before' : f > 0.7 ? 'after' : 'inside') : f < 0.5 ? 'before' : 'after'
+      return { type: 'task', id: r.task.id, place }
+    }
+    return null
+  }
   const startPan = (e: RPointerEvent) => {
     if (!onPan || e.button !== 0) return
     inner.current?.setPointerCapture(e.pointerId)
@@ -367,15 +398,8 @@ export default function ScheduleChart({
     if (order) {
       const cy = toChartY(e.clientY)
       const moved = order.moved || Math.abs(cy - order.y0) > 4
-      const me = tasks.find((x) => x.id === order.id)
-      let target: string | null = null, at: 'before' | 'after' = 'before'
-      if (moved && me) {
-        rows.forEach((r, k) => {
-          if (r.kind !== 'task' || !sibling(me, r.task)) return
-          if (cy >= rowY[k] && cy < rowY[k] + rowH[k]) { target = r.task.id; at = cy < rowY[k] + rowH[k] / 2 ? 'before' : 'after' }
-        })
-      }
-      if (moved !== order.moved || target !== order.target || at !== order.place) setOrder({ ...order, moved, target, place: at })
+      const drop = moved ? dropAt(order.what, order.id, cy) : null
+      if (moved !== order.moved || JSON.stringify(drop) !== JSON.stringify(order.drop)) setOrder({ ...order, moved, drop })
       return
     }
     if (place) {
@@ -400,11 +424,21 @@ export default function ScheduleChart({
     if (order) {
       const o = order
       setOrder(null)
-      const t = tasks.find((x) => x.id === o.id)
+      if (o.what === 'phase') {
+        const ph = phases.find((x) => x.id === o.id)
+        if (!ph) return
+        if (!o.moved) { onOpenPhase?.(ph); return }
+        const tp = o.drop ? phases.find((x) => x.id === o.drop!.id) : undefined
+        if (tp && o.drop!.place !== 'inside') onReorderPhase?.(ph, tp, o.drop!.place as 'before' | 'after')
+        return
+      }
+      const t = taskById.get(o.id)
       if (!t) return
       if (!o.moved) { onOpenTask?.(t); return }
-      const target = tasks.find((x) => x.id === o.target)
-      if (target) onReorder?.(t, target, o.place)
+      if (!o.drop) return
+      if (o.drop.type === 'phase') { onReorder?.(t, null, 'inside', o.drop.id); return }
+      const target = taskById.get(o.drop.id)
+      if (target) onReorder?.(t, target, o.drop.place, target.phase_id)
       return
     }
     if (place) {
@@ -749,11 +783,17 @@ export default function ScheduleChart({
               <rect x={M + (sub ? 14 : 0)} y={ry + 8} width={4} height={ROW_PHASE - 16} rx={2} fill={r.color} />
               {folding && r.kind === 'phase' && foldArrow(M + (sub ? 28 : 14) + 4, ry + ROW_PHASE / 2, fold!.phaseOpen(r.phase.id), C.band,
                 () => fold!.togglePhase(r.phase.id), fold!.phaseOpen(r.phase.id) ? `Close ${r.phase.name}: show only its milestones` : `Open ${r.phase.name}`)}
-              <text x={M + (sub ? 28 : 14) + (folding ? 14 : 0)} y={ry + 23} fontSize={sub ? 13 : 14} fontWeight={sub ? 500 : 600} fill={C.ink}>{(() => {
+              <text x={M + (sub ? 28 : 14) + (folding ? 14 : 0)} y={ry + 23} fontSize={sub ? 13 : 14} fontWeight={sub ? 500 : 600} fill={C.ink}
+                opacity={r.kind === 'phase' && order?.moved && order.what === 'phase' && order.id === r.phase.id ? 0.4 : 1}
+                style={r.kind === 'phase' && editable && (onReorderPhase || onOpenPhase) ? { cursor: order?.moved ? 'grabbing' : onReorderPhase ? 'grab' : 'pointer' } : undefined}
+                onPointerDown={r.kind === 'phase' && editable && (onReorderPhase || onOpenPhase) ? (e) => startOrder(e, 'phase', r.phase.id) : undefined}>
+                {r.kind === 'phase' && editable && onOpenPhase && <title>{`${r.phase.name}: click to edit, drag up or down to reorder`}</title>}
+                {(() => {
                 // Cut to the room left of its dates (the column can be narrowed).
                 const room = (x0 - 14) - (M + (sub ? 28 : 14) + (folding ? 14 : 0)) - (r.kind === 'phase' ? textWidth(`${shortDate(ps)} – ${shortDate(pe)}`, 11, C.font) + 12 : 0)
                 return clipTo(label, (q) => textWidth(q, sub ? 13 : 14, C.font) * (sub ? 1.03 : 1.06) <= room)
-              })()}</text>
+              })()}
+              </text>
               {r.kind === 'phase' && (
                 <text x={x0 - 14} y={ry + 23} fontSize={11} fill={C.muted} textAnchor="end">{`${shortDate(ps)} – ${shortDate(pe)}`}</text>
               )}
@@ -822,7 +862,7 @@ export default function ScheduleChart({
               fontWeight={task.kind === 'sheet' || task.kind === 'section' ? 600 : 400}
               opacity={order?.moved && order.id === task.id ? 0.4 : 1}
               style={editable ? { cursor: order?.moved ? 'grabbing' : onReorder ? 'grab' : 'pointer' } : undefined}
-              onPointerDown={editable && onReorder ? (e) => startOrder(e, task) : undefined}
+              onPointerDown={editable && onReorder ? (e) => startOrder(e, 'task', task.id) : undefined}
               onClick={editable && !onReorder ? () => onOpenTask?.(task) : undefined}>
               {lines.map((l, k) => (
                 <tspan key={k} x={tx} dy={k ? LINE_H : 0}>
@@ -848,11 +888,27 @@ export default function ScheduleChart({
         )
       })}
 
-      {order?.moved && order.target && (() => {
-        const k = rows.findIndex((r) => r.kind === 'task' && r.task.id === order.target)
+      {order?.moved && order.drop && (() => {
+        const d = order.drop
+        const k = rows.findIndex((r) => d.type === 'phase' ? r.kind === 'phase' && r.phase.id === d.id : r.kind === 'task' && r.task.id === d.id)
         if (k < 0) return null
-        const ly = order.place === 'before' ? rowY[k] : rowY[k] + rowH[k]
-        return <g pointerEvents="none"><line x1={M + 24} x2={W - M} y1={ly} y2={ly} stroke={C.accent} strokeWidth={2} /><circle cx={M + 24} cy={ly} r={3.5} fill={C.accent} /></g>
+        const r = rows[k]
+        const name = r.kind === 'phase' ? r.phase.name : r.kind === 'task' ? plainText(r.task.title) : ''
+        if (d.place === 'inside') {
+          // Into a row (or a phase): an outline round it and a tag saying so.
+          const tag = `Into “${name.slice(0, 32)}${name.length > 32 ? '…' : ''}”`
+          const tw = textWidth(tag, 11, C.font) + 16
+          return (
+            <g pointerEvents="none">
+              <rect x={M + 2} y={rowY[k] + 1} width={W - 2 * M - 4} height={rowH[k] - 2} rx={4} fill={C.accent} fillOpacity={0.07} stroke={C.accent} strokeWidth={2} />
+              <rect x={x0 - tw - 6} y={rowY[k] + rowH[k] / 2 - 9} width={tw} height={18} rx={9} fill={C.accent} />
+              <text x={x0 - 6 - tw / 2} y={rowY[k] + rowH[k] / 2 + 4} fontSize={11} fontWeight={600} fill={C.onAccent} textAnchor="middle">{tag}</text>
+            </g>
+          )
+        }
+        const ly = d.place === 'before' ? rowY[k] : rowY[k] + rowH[k]
+        const lx = d.type === 'phase' ? M : M + 24 + (r.kind === 'task' ? depthOf(r.task) * 14 : 0)
+        return <g pointerEvents="none"><line x1={lx} x2={W - M} y1={ly} y2={ly} stroke={C.accent} strokeWidth={2} /><circle cx={lx} cy={ly} r={3.5} fill={C.accent} /></g>
       })()}
       {daily && (
         <g pointerEvents="none">
