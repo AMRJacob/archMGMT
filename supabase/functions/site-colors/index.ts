@@ -44,6 +44,17 @@ function hslToRgb(h: number, s: number, l: number): RGB {
   return [f(0) * 255, f(8) * 255, f(4) * 255]
 }
 
+/**
+ * How much a colour defined as a CSS variable counts. A site's theme palette (Squarespace: --accent-hsl,
+ * --darkAccent-hsl, --sqsp-palette-dark-color; others: --primary, --brand…) is what we're after, so it counts
+ * far more than colours used once in boilerplate (form errors, alerts, widget styles).
+ */
+function varWeight(before: string, weight: number): number {
+  const name = before.match(/--([\w-]+)\s*:\s*$/)?.[1]
+  if (!name) return weight
+  return /accent|palette|brand|primary|secondary|theme/i.test(name) ? weight * 40 : weight * 3
+}
+
 /** Every colour written in a piece of CSS/HTML, with weights. */
 function collect(text: string, weight: number, into: Map<string, number>) {
   const add = (c: RGB, w = weight) => { const k = hex(c); into.set(k, (into.get(k) ?? 0) + w) }
@@ -53,17 +64,17 @@ function collect(text: string, weight: number, into: Map<string, number>) {
     if (h.length === 8) { if (parseInt(h.slice(6), 16) < 128) continue; h = h.slice(0, 6) }
     // Brand colours are often defined once as a variable and used everywhere: count those more.
     const before = text.slice(Math.max(0, m.index! - 60), m.index!)
-    add([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)], /--[\w-]+\s*:\s*$/.test(before) ? weight * 3 : weight)
+    add([parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)], varWeight(before, weight))
   }
   // hsl()/hsla(), and theme variables written as bare HSL triples (Squarespace: --accent-hsl: 157.5,48.98%,19.22%).
   // Squarespace sites keep their whole palette this way, so without it they show no colours at all.
   for (const m of text.matchAll(/hsla?\(\s*(-?[\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)/gi)) {
     const a = m[4] ? (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1
     if (a < 0.5) continue
-    add(hslToRgb(+m[1], +m[2], +m[3]))
+    add(hslToRgb(+m[1], +m[2], +m[3]), varWeight(text.slice(Math.max(0, m.index! - 60), m.index!), weight))
   }
-  for (const m of text.matchAll(/--[\w-]*hsl[\w-]*\s*:\s*(-?[\d.]+)(?:deg)?\s*,?\s*([\d.]+)%\s*,?\s*([\d.]+)%/gi)) {
-    add(hslToRgb(+m[1], +m[2], +m[3]), weight * 3)
+  for (const m of text.matchAll(/(--[\w-]*hsl[\w-]*)\s*:\s*(-?[\d.]+)(?:deg)?\s*,?\s*([\d.]+)%\s*,?\s*([\d.]+)%/gi)) {
+    add(hslToRgb(+m[2], +m[3], +m[4]), varWeight(`${m[1]}:`, weight))
   }
   for (const m of text.matchAll(/rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})(?:\s*[,/]\s*([\d.]+%?))?\s*\)/gi)) {
     const a = m[4] ? (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1
@@ -119,15 +130,17 @@ Deno.serve(async (req) => {
   // Some sites name colours in SVG fills (logos): count those a little more.
   for (const m of html.matchAll(/<svg[\s\S]*?<\/svg>/gi)) collect(m[0], 2, counts)
 
-  const sheets = [...html.matchAll(/<link[^>]+>/gi)].map((m) => m[0])
+  const sheets: URL[] = [...html.matchAll(/<link[^>]+>/gi)].map((m) => m[0])
     .filter((t) => /rel=["']?[^"'>]*stylesheet/i.test(t))
     .map((t) => t.match(/href=["']([^"']+)["']/i)?.[1]).filter((h): h is string => Boolean(h))
     .map((h) => { try { return new URL(h, page) } catch { return null } })
     .filter((u): u is URL => Boolean(u && publicUrl(u.href)))
-    // The site's own CSS first; font and icon libraries last.
-    .sort((a, b) => Number(/fonts|icon|awesome/i.test(a.href)) - Number(/fonts|icon|awesome/i.test(b.href)))
-    .slice(0, 6)
-  await Promise.all(sheets.map(async (u) => { try { collect(await getText(u), 1, counts) } catch { /* skip that sheet */ } }))
+  // Squarespace keeps the whole theme in /site.css; read it even if the page links it under another address.
+  if (/squarespace/i.test(html) && !sheets.some((u) => /\/site\.css$/i.test(u.pathname))) sheets.push(new URL('/site.css', page))
+  // The site's theme first (Squarespace site.css, then the site's own CSS); font and icon libraries last.
+  const rank = (u: URL) => (/\/site\.css$/i.test(u.pathname) ? 0 : /fonts|icon|awesome/i.test(u.href) ? 2 : 1)
+  const chosen = sheets.sort((a, b) => rank(a) - rank(b)).slice(0, 8)
+  await Promise.all(chosen.map(async (u) => { try { collect(await getText(u), 1, counts) } catch { /* skip that sheet */ } }))
 
   const brand = new Map<string, number>(), neutral = new Map<string, number>()
   for (const [k, n] of counts) (isNeutral(rgbOf(k)) ? neutral : brand).set(k, n)
