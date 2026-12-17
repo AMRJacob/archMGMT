@@ -192,7 +192,7 @@ export default function ExportPreview({ drawing, settings, onSettings, zoom, pag
     : range === 'view' ? `What’s on screen (${zoom?.dates}), ${fitText}.` : `The whole schedule, ${fitText}.`
 
   return (
-    <Modal title="Export" size="wide" onClose={onClose}
+    <Modal title="Export" size="fill" onClose={onClose}
       footer={<>
         <span className="muted small grow">
           “Save as PDF” opens the print dialog: choose <strong>Save as PDF</strong> as the printer. Paper size and margins are already set.
