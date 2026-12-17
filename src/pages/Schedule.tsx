@@ -472,13 +472,25 @@ export default function Schedule() {
     setSaving(true)
     try {
       const { ganttSheet } = await import('../lib/ganttSheet.ts')
+      // The same choices as the export drawing, so the spreadsheet looks like it.
       const blob = await ganttSheet({
-        title: `${project.number ? `${project.number} ` : ''}${project.name}: Schedule`,
-        phases: shownPhases.filter((p) => mode !== 'presentation' || p.client_visible),
+        project: xProject,
+        firmName: FIRM_NAME,
+        mode,
+        phases: shownPhases,
         tasks: chartRows,
+        presented,
+        people: people.rows,
         phaseColor: phaseColors(xProject, phases.rows),
         milestoneTypes: milestoneTypesFor(project),
-        noNotes: mode === 'presentation' && !rules.notes,
+        colors: xColors,
+        notes: mode === 'presentation' ? Boolean(rules.notes) : notesStr === 'on',
+        wrap: mode === 'presentation' ? Boolean(rules.wrap) : wrapStr === 'on',
+        stripes: rules.stripes,
+        todayLine: todayStr === 'on',
+        namesW: xNamesW,
+        page: xPage,
+        margins: xMargins,
       })
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
