@@ -55,9 +55,10 @@ export default function TaskEditor({
       </div>
       <div className="qp-sub muted small">{phase?.name ?? 'No phase'}{task.is_milestone ? ` · ${milestoneType(task.milestone_type, milestoneTypesFor(projects.find((p) => p.id === task.project_id)))?.label ?? 'Untyped'} milestone` : ''}</div>
       <TaskControls task={task} people={people} phases={phases} onPatch={onPatch} onDelete={() => { onDelete(); onClose() }} />
-      <label className="qp-desc"><span>Description</span>
+      {/* A plain box, not a <label>: a click in a label is passed on to the first button in it (here, Bold). */}
+      <div className="qp-desc" role="group" aria-label="Description"><span>Description</span>
         <TextField multiline formatting value={task.notes ?? null} placeholder="Add a description or note (can show under the task on the timeline)…" onSave={(v) => onPatch({ notes: v })} />
-      </label>
+      </div>
       <div className="qp-foot">
         <button className="btn primary" onClick={() => finish.current()}>Done</button>
       </div>

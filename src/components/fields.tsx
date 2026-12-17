@@ -1,7 +1,6 @@
 import { parseAmount } from '../lib/amount.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { hasMarks, toggleMark, type Mark } from '../lib/richText.ts'
-import Rich from './Rich.tsx'
+import RichEditable from './RichEditable.tsx'
 
 /** Inline fields: look like plain text until focused, save when you leave the field. */
 
@@ -29,63 +28,37 @@ export function TextField({
   const input = useRef<HTMLInputElement>(null)
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (autoFocus) { input.current?.focus(); input.current?.select(); area.current?.focus() } }, [autoFocus])
-  // Rich names: styled text until clicked; then the input (with its marks) until it's left.
-  const [editing, setEditing] = useState(false)
-  const wantFocus = useRef(false)
-  useEffect(() => { if (editing && wantFocus.current) { wantFocus.current = false; input.current?.focus() } }, [editing])
   const cancelled = useRef(false)
   const commit = () => {
     if (cancelled.current) return
     const next = draft.trim() === '' ? null : draft.trim()
     if (next !== (value ?? null)) onSave(next)
   }
-  /** Bold or underline the selection, keeping it selected (the text saves when the field is left, as usual). */
-  const mark = (m: Mark) => {
-    const el = multiline ? area.current : input.current
-    if (!el) return
-    const next = toggleMark(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, m)
-    setDraft(next.value)
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(next.start, next.end) })
+  // Names and descriptions that take bold / underline: a box that shows them as they'll look.
+  if (rich || formatting) {
+    return (
+      <RichEditable value={draft} onChange={setDraft} multiline={multiline} placeholder={placeholder} className={className}
+        autoFocus={autoFocus} buttons={formatting ? (multiline ? 'corner' : 'end') : undefined}
+        onCommit={() => { if (cancelled.current) { cancelled.current = false; return } commit() }}
+        onCancel={() => {
+          cancelled.current = true
+          if (onEscape) { onEscape(); return }
+          setDraft(value ?? '')
+          ;(document.activeElement as HTMLElement | null)?.blur()
+        }}
+        onEnter={(v) => onEnter?.(v)} />
+    )
   }
   if (multiline) {
-    const box = (
+    return (
       <textarea ref={area} className={`field ${className}`} value={draft} placeholder={placeholder} rows={2}
-        onChange={(e) => setDraft(e.target.value)} onBlur={commit}
-        onKeyDown={formatting ? (e) => {
-          if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
-          const k = e.key.toLowerCase()
-          if (k === 'b' || k === 'u') { e.preventDefault(); mark(k as Mark) }
-        } : undefined} />
-    )
-    if (!formatting) return box
-    return (
-      <div className="fmt-field">
-        {box}
-        {/* Small B / U in the box's corner. mousedown is stopped so the text keeps its selection (and doesn't save and close). */}
-        <span className="fmt-bar fmt-corner" onMouseDown={(e) => e.preventDefault()}>
-          <button type="button" className="fmt-btn" title="Bold the selected words (Ctrl+B)" onClick={() => mark('b')}><b>B</b></button>
-          <button type="button" className="fmt-btn" title="Underline the selected words (Ctrl+U)" onClick={() => mark('u')}><u>U</u></button>
-        </span>
-      </div>
+        onChange={(e) => setDraft(e.target.value)} onBlur={commit} />
     )
   }
-  const keys = formatting || rich
-  if (rich && !editing && !autoFocus && hasMarks(draft)) {
-    return (
-      <span className={`field rich-view ${className}`} tabIndex={0} role="textbox" title="Click to edit"
-        onFocus={() => { wantFocus.current = true; setEditing(true) }}
-        onMouseDown={(e) => { e.preventDefault(); wantFocus.current = true; setEditing(true) }}>
-        <Rich text={draft} />
-      </span>
-    )
-  }
-  const line = (
+  return (
     <input ref={input} className={`field ${className}`} value={draft} placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)} onFocus={() => setEditing(true)} onBlur={() => { commit(); setEditing(false) }}
+      onChange={(e) => setDraft(e.target.value)} onBlur={commit}
       onKeyDown={(e) => {
-        if (keys && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'b' || e.key.toLowerCase() === 'u')) {
-          e.preventDefault(); mark(e.key.toLowerCase() as Mark); return
-        }
         if (e.key === 'Enter') {
           const v = (e.target as HTMLInputElement).value.trim()
           ;(e.target as HTMLInputElement).blur()
@@ -100,17 +73,6 @@ export function TextField({
           cancelled.current = false
         }
       }} />
-  )
-  if (!formatting && !rich) return line
-  return (
-    <span className={`fmt-line ${className}-wrap`}>
-      {line}
-      {/* mousedown is stopped so the name keeps its selection (and doesn't save and close). */}
-      <span className="fmt-bar" onMouseDown={(e) => e.preventDefault()}>
-        <button type="button" className="fmt-btn" title="Bold the selected words (Ctrl+B)" onClick={() => mark('b')}><b>B</b></button>
-        <button type="button" className="fmt-btn" title="Underline the selected words (Ctrl+U)" onClick={() => mark('u')}><u>U</u></button>
-      </span>
-    </span>
   )
 }
 
