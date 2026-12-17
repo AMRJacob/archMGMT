@@ -170,11 +170,20 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
 
   // ---- columns: name | who (working) | start | end | one per week ----
   const namesPx = Math.max(180, input.namesW ?? DEFAULT_NAMES)
+  // The names take one narrow column per level of the hierarchy, so each name starts in the column for its level:
+  // phases in A, subphases in B, an item at depth d in column C + d; the last column (N) holds the longest names.
+  const D = Math.max(0, ...rows.map((x) => (x.kind === 'task' ? Math.min(4, x.task._depth ?? 0) : 0)))
+  const N = 3 + D
+  const startCol = (depth: number) => 3 + Math.min(D, depth)
   const WHO = pres ? 0 : 1
-  const cStart = 2 + WHO, cEnd = 3 + WHO, W0 = 4 + WHO
+  const cStart = N + 1 + WHO, cEnd = N + 2 + WHO, W0 = N + 3 + WHO
   const lastCol = W0 + weeks.length - 1
   const whoPx = 36, datePx = 50, weekPx = 23
-  const namePx = Math.max(130, namesPx - whoPx * WHO - 2 * datePx + 40)
+  const LEVEL = 18 // each level's column (px)
+  const namePx = Math.max(130, namesPx - whoPx * WHO - 2 * datePx + 40) // all the name columns together
+  const mainPx = Math.max(110, namePx - (2 + D) * LEVEL)
+  /** Width (px) from a name's first column to the end of the names. */
+  const roomFrom = (col: number) => mainPx + (N - col) * LEVEL
 
   const wb = new ExcelJS.Workbook()
   wb.creator = 'archMGMT'
@@ -182,8 +191,9 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
     views: [{ state: 'frozen', xSplit: W0 - 1, ySplit: 7, showGridLines: false }],
     properties: { defaultRowHeight: 15 },
   })
-  ws.getColumn(1).width = colChars(namePx)
-  if (WHO) ws.getColumn(2).width = colChars(whoPx)
+  for (let c = 1; c < N; c++) ws.getColumn(c).width = colChars(LEVEL)
+  ws.getColumn(N).width = colChars(mainPx)
+  if (WHO) ws.getColumn(N + 1).width = colChars(whoPx)
   ws.getColumn(cStart).width = colChars(datePx)
   ws.getColumn(cEnd).width = colChars(datePx)
   for (let i = 0; i < weeks.length; i++) ws.getColumn(W0 + i).width = colChars(weekPx)
@@ -278,9 +288,9 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
   const barCells = new Set<string>()
   let n = 0 // for stripes: counted afresh under each heading
   /** Row number → its background, its zone (for the outline), and whether a light line goes under it. */
-  const bodyRows: { row: number; bg: string; zone?: keyof typeof ZONE; under: boolean; phase: boolean }[] = []
-  /** Room for a description: the names column, less its indent (it stops short of the initials and dates, so its right edge lines up). */
-  const notesPx = (indent: number) => namePx - indent * 9 - 14
+  const bodyRows: { row: number; bg: string; zone?: keyof typeof ZONE; under: boolean; phase: boolean; from: number }[] = []
+  /** A name or description: its cell from its level's column to the end of the names, merged so it can wrap. */
+  const nameAt = (rr: number, col: number) => { if (col < N) ws.mergeCells(rr, col, rr, N); return ws.getCell(rr, col) }
 
   rows.forEach((row, i) => {
     const next = rows[i + 1]
@@ -289,10 +299,10 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
       const ex = ws.getRow(r)
       ex.height = pt(30)
       const sub = row.kind === 'phase' && Boolean((row.phase as Phase & { _sub?: boolean })._sub)
-      const name = ex.getCell(1)
+      const name = nameAt(r, sub ? 2 : 1)
       name.value = row.kind === 'phase' ? row.phase.name : row.label
       name.font = font({ size: sub ? 10 : 10.5, bold: true })
-      name.alignment = { horizontal: 'left', vertical: 'middle', indent: sub ? 2 : 1 }
+      name.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 }
       if (row.kind === 'phase') {
         for (const [c, d] of [[cStart, row.phase.start_date], [cEnd, row.phase.end_date]] as const) {
           const cell = ex.getCell(c)
@@ -301,9 +311,9 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
         }
       }
       paint(r, 1, lastCol, band)
-      bodyRows.push({ row: r, bg: band, under: false, phase: true })
+      bodyRows.push({ row: r, bg: band, under: false, phase: true, from: 1 })
       // The phase's colour as a stripe at the left (the app's coloured tick).
-      name.border = { left: line(row.color, 'thick') }
+      ws.getCell(r, 1).border = { left: line(row.color, 'thick') }
       if (row.kind === 'phase') bar(r, [row.phase.start_date, row.phase.end_date], row.color, band)
       r++
       return
@@ -313,14 +323,14 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
       const zc = ZONE[row.zone]
       const ex = ws.getRow(r)
       ex.height = pt(20)
-      const cell = ex.getCell(1)
+      const cell = nameAt(r, startCol(0))
       cell.value = { richText: [
         { text: ZONE_LABEL[row.zone].split('').join(' ') + '   ', font: font({ size: 7, bold: true, color: mix(zc, ink, 0.45) }) },
         { text: String(row.count), font: font({ size: 7, color: mix(mix(zc, ink, 0.45), white, 0.3) }) },
       ] }
-      cell.alignment = { horizontal: 'left', vertical: 'middle', indent: 3 }
+      cell.alignment = { horizontal: 'left', vertical: 'middle' }
       paint(r, 1, lastCol, mix(zc, white, 0.72))
-      bodyRows.push({ row: r, bg: mix(zc, white, 0.72), zone: row.zone, under: false, phase: false })
+      bodyRows.push({ row: r, bg: mix(zc, white, 0.72), zone: row.zone, under: false, phase: false, from: 1 })
       r++
       return
     }
@@ -335,18 +345,18 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
     const title = `${heavy && task.sheet_number ? `${task.sheet_number}  ` : ''}${task.title}`
     const runs: Run[] = parseRuns(title)
     const ex = ws.getRow(r)
-    const nameCell = ex.getCell(1)
+    const from = startCol(depth)
+    const nameCell = nameAt(r, from)
     const base = { size: 9.5, bold: heavy, color: textColor }
     nameCell.value = runs.some((q) => q.b || q.u)
       ? { richText: runs.map((q) => ({ text: q.t, font: font({ ...base, bold: base.bold || q.b, underline: q.u }) })) }
       : plainText(title)
     nameCell.font = font(base)
-    const indent = Math.min(15, 3 + Math.round(depth * 1.4))
-    nameCell.alignment = { horizontal: 'left', vertical: 'middle', indent, wrapText: Boolean(input.wrap) }
-    const nameLines = input.wrap ? Math.min(6, linesFor(plainText(title), namePx - indent * 9 - 6, 9.5)) : 1
+    nameCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: Boolean(input.wrap) }
+    const nameLines = input.wrap ? Math.min(6, linesFor(plainText(title), roomFrom(from) - 8, 9.5)) : 1
     ex.height = pt(26 + (nameLines - 1) * 14)
     if (WHO) {
-      const who = ex.getCell(2)
+      const who = ex.getCell(N + 1)
       who.value = whoLabel(task, input.people) || null
       who.font = font({ size: 8.5, color: done ? mix(muted, white, 0.45) : muted })
       who.alignment = { horizontal: 'right', vertical: 'middle' }
@@ -388,26 +398,26 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
     }
     const hasNotes = Boolean(input.notes && task.notes?.trim())
     const lastOfGroup = !next || next.kind !== 'task'
-    bodyRows.push({ row: r, bg, zone: row.zone, under: !hasNotes && !pres && !lastOfGroup, phase: false })
+    bodyRows.push({ row: r, bg, zone: row.zone, under: !hasNotes && !pres && !lastOfGroup, phase: false, from })
     r++
     if (hasNotes) {
       const text = plainText(task.notes!.trim())
       const nr = ws.getRow(r)
-      const c = nr.getCell(1)
+      const c = nameAt(r, from)
       const noteRuns = parseRuns(task.notes!.trim())
       c.value = noteRuns.some((q) => q.b || q.u)
         ? { richText: noteRuns.map((q) => ({ text: q.t, font: font({ size: 8.5, italic: true, color: muted, bold: q.b, underline: q.u }) })) }
         : text
       c.font = font({ size: 8.5, italic: true, color: muted })
-      c.alignment = { horizontal: 'left', wrapText: true, vertical: 'top', indent }
+      c.alignment = { horizontal: 'left', wrapText: true, vertical: 'top' }
       // The description hangs just under its name (the task's text sits low in its row), with room below it.
       for (let k = 1; k <= cEnd; k++) {
         const above = ws.getCell(r - 1, k)
         above.alignment = { ...(above.alignment ?? {}), vertical: 'bottom' }
       }
-      nr.height = pt(linesFor(text, notesPx(indent), 8.5, true) * 15 + 10)
+      nr.height = pt(linesFor(text, roomFrom(from) - 8, 8.5, true) * 15 + 10)
       if (bg !== white) paint(r, 1, lastCol, bg)
-      bodyRows.push({ row: r, bg, zone: row.zone, under: !pres && !lastOfGroup, phase: false })
+      bodyRows.push({ row: r, bg, zone: row.zone, under: !pres && !lastOfGroup, phase: false, from })
       r++
     }
   })
@@ -435,7 +445,7 @@ export async function ganttSheet(input: GanttSheetInput): Promise<Blob> {
       if (c >= W0 && !isBar(br.row, c)) b.left = c === W0 || monthStarts.has(c) ? L.strong : L.line
       if (c === lastCol) b.right = edge ?? L.line
       if (c === 1 && edge) b.left = edge
-      if (br.under && !isBar(br.row, c) && c > 1) b.bottom = { style: 'thin', color: { argb: argb(mix(C.line, br.bg, 0.3)) } }
+      if (br.under && !isBar(br.row, c) && c >= br.from) b.bottom = { style: 'thin', color: { argb: argb(mix(C.line, br.bg, 0.3)) } }
       if (br.phase && !isBar(br.row, c)) b.top = L.line
       cell.border = b
     }
